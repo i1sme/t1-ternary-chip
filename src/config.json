@@ -27,7 +27,7 @@
   "//": "the weakest buffers are excluded and slew/cap repair runs with a 60% margin. See physical/PHYSICAL.md.",
   "RSZ_CORNERS": ["nom_ss_100C_1v60", "nom_ff_n40C_1v95"],
   "CTS_CORNERS": ["nom_ss_100C_1v60", "nom_ff_n40C_1v95"],
-  "EXTRA_EXCLUDED_CELLS": ["sky130_fd_sc_hd__clkdlybuf4s*", "sky130_fd_sc_hd__buf_1", "sky130_fd_sc_hd__clkbuf_1"],
+  "EXTRA_EXCLUDED_CELLS": ["sky130_fd_sc_hd__clkdlybuf4s*", "sky130_fd_sc_hd__dlygate4sd*", "sky130_fd_sc_hd__dlymetal6s*", "sky130_fd_sc_hd__buf_1", "sky130_fd_sc_hd__clkbuf_1"],
   "RUN_POST_GRT_RESIZER_TIMING": 1,
   "RUN_POST_GRT_DESIGN_REPAIR": 1,
   "DESIGN_REPAIR_MAX_SLEW_PCT": 60,
