@@ -1,0 +1,57 @@
+{
+  "PL_TARGET_DENSITY_PCT": 60,
+  "CLOCK_PERIOD": 32,
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+  "RUN_LINTER": 1,
+  "LINTER_INCLUDE_PDK_MODELS": 1,
+  "CLOCK_PORT": "clk",
+  "RUN_KLAYOUT_XOR": 0,
+  "RUN_KLAYOUT_DRC": 0,
+  "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": 0,
+  "TOP_MARGIN_MULT": 1,
+  "BOTTOM_MARGIN_MULT": 1,
+  "LEFT_MARGIN_MULT": 6,
+  "RIGHT_MARGIN_MULT": 6,
+  "FP_SIZING": "absolute",
+  "GRT_ALLOW_CONGESTION": 1,
+  "IO_PIN_H_LENGTH": 2,
+  "IO_PIN_V_LENGTH": 2,
+  "PDN_VPITCH": 38.87,
+  "RUN_CTS": 1,
+  "PDN_MULTILAYER": 0,
+  "MAGIC_DEF_LABELS": 0,
+  "MAGIC_WRITE_LEF_PINONLY": 1,
+  "DESIGN_NAME": "tt_um_i1sme_t1",
+  "VERILOG_FILES": [
+    "dir::src/tt_um_i1sme_t1.v",
+    "dir::src/t1_core.v",
+    "dir::src/t1_spi.v"
+  ],
+  "DIE_AREA": "0 0 682.64 225.76",
+  "FP_DEF_TEMPLATE": "dir::def/tt_block_4x2_pg.def",
+  "VDD_PIN": "VPWR",
+  "GND_PIN": "VGND",
+  "RT_MAX_LAYER": "met4",
+  "RSZ_CORNERS": [
+    "nom_ss_100C_1v60",
+    "nom_ff_n40C_1v95"
+  ],
+  "CTS_CORNERS": [
+    "nom_ss_100C_1v60",
+    "nom_ff_n40C_1v95"
+  ],
+  "EXTRA_EXCLUDED_CELLS": [
+    "sky130_fd_sc_hd__clkdlybuf4s*",
+    "sky130_fd_sc_hd__buf_1",
+    "sky130_fd_sc_hd__clkbuf_1"
+  ],
+  "RUN_POST_GRT_RESIZER_TIMING": 1,
+  "DESIGN_REPAIR_MAX_SLEW_PCT": 60,
+  "DESIGN_REPAIR_MAX_CAP_PCT": 60,
+  "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 60,
+  "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 60,
+  "DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
+  "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
+  "RUN_POST_GRT_DESIGN_REPAIR": 1
+}

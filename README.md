@@ -1,0 +1,108 @@
+![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg)
+
+# T1: a ternary-weight classifier that trains itself on the chip
+
+T1 is a digital ASIC design for [Tiny Tapeout](https://tinytapeout.com) (SkyWater SKY130, 8 tiles). It is a single-layer
+neural classifier, 32 inputs by 4 neurons, whose weights are trits (-1, 0, +1). Besides inference it runs training
+steps on the chip, with two different update rules, so that one piece of silicon can answer a question that is still
+open in the literature: how much hidden state does a ternary weight need in order to learn?
+
+Status: design, verification and local physical implementation are done. The design has not been submitted to a
+shuttle yet, and nothing here has been measured on silicon.
+
+![Layout after place and route](physical/results/layout.png)
+
+## Why ternary
+
+Ternary weights are where ternary arithmetic demonstrably pays off: networks such as BitNet b1.58 keep their accuracy
+with weights in {-1, 0, +1}, and a trit multiply is just add, subtract or skip. Training is the hard part. Published
+ternary networks are trained with full-precision shadow weights and only the result is ternary. T1 implements both ends
+of that trade-off in hardware:
+
+| | Mode A | Mode B |
+| --- | --- | --- |
+| State per weight | 5-bit latent counter, trit taken by threshold | the trit only |
+| Update | counter moves by 1, saturates at configurable limits | trit moves by 1 with probability 2^-k (LFSR) |
+| Accuracy in the model (4 classes, strong noise) | about 93.5% | about 70-72% |
+
+A floating-point reference reaches 96.0% on the same data. The experiments (`experiments/RESULTS.md`) also show that
+accuracy follows the number of states per weight, not the radix they are counted in.
+
+## Architecture
+
+- `src/t1_core.v`: weight, input and bias memory, the inference and training state machine, one shared adder.
+  Each weight takes two clock cycles (read into a register, then compute), so a forward pass is exactly 260 cycles and
+  a training step 516 cycles.
+- `src/t1_spi.v`: SPI slave (mode 0), three-byte frames, register read and write.
+- `src/tt_um_i1sme_t1.v`: Tiny Tapeout top level with a reset synchroniser.
+
+The register map and the pinout are in [docs/info.md](docs/info.md) and [info.yaml](info.yaml).
+
+## Verification
+
+The chip is specified by a bit-exact Python model (`model/t1_chip.py`). Everything else is checked against it.
+
+| Method | What was done |
+| --- | --- |
+| Model vs RTL simulation (`sim/`) | 210 476 SPI operations of directed and random tests, plus 200 000 random chained training steps, replayed in Verilator. All RTL lines and branches are executed. |
+| Formal proofs (`formal/`) | 10 properties of the core and 4 of the SPI slave proved by k-induction with SymbiYosys and Z3: operations last exactly 260 or 516 cycles, no arithmetic overflow, argmax is correct, writes during an operation change nothing, weights saturate without wrap-around, state after reset. |
+| Mutation testing | Bugs are injected into the RTL one at a time. Simulation catches 16 of 20, the formal proofs 14 of 15. The survivors are equivalent mutants or are caught by the other method; each one is explained in the reports. |
+| Gate-level simulation | The full 210 476-operation scenario passes on the post-layout netlist with the SKY130 cell models. |
+| CI tests (`test/`) | cocotb tests drive the chip over SPI and compare with the model, on RTL and on the gate-level netlist built by the Tiny Tapeout flow. |
+
+Formal verification found a real bug that simulation had missed: the SPI bit counter did not stop after 24 bits, so a
+frame longer than 56 clocks caused a second, unrequested write.
+
+## Physical implementation
+
+Hardened locally with LibreLane using the Tiny Tapeout settings for a 4x2 tile block (683 by 226 micrometres).
+
+| Check | Result |
+| --- | --- |
+| Routing, Magic DRC, Netgen LVS, antenna | clean |
+| Setup timing, 32 ns target (25 MHz with 20% margin) | met in all 9 corners, worst slack +2.4 ns at slow silicon, 100 C, 1.60 V |
+| Hold timing | met in all 9 corners |
+| Signal transition time | no pin slower than 1.5 ns in any corner (worst 1.40 ns); 240 pins remain above the 0.75 ns soft target in the slowest corner |
+| Cell area | 79 573 square micrometres, 53% of the block |
+| Flip-flops | 1147 |
+
+Getting there took two RTL changes, both described in `physical/PHYSICAL.md`: the first version did not route at all
+(two separate 128:1 read multiplexers on the weight memory), and the single-cycle weight update left no timing slack
+for repairing slow signal edges.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `src/` | Verilog and the LibreLane configuration used by Tiny Tapeout |
+| `model/` | Python reference model and its unit tests |
+| `test/` | cocotb tests run by the Tiny Tapeout GitHub actions |
+| `sim/` | full regression: scenario generators, testbench, mutation testing, coverage report |
+| `formal/` | SymbiYosys scripts, proof report, mutation testing of the properties |
+| `experiments/` | training experiments on the model |
+| `physical/` | local hardening script, results and the physical design report |
+
+## Running it
+
+```sh
+# model unit tests
+cd model && python3 -m pytest -q
+
+# CI tests on RTL (needs iverilog and the packages in test/requirements.txt)
+cd test && make
+
+# full regression (needs Verilator 5)
+cd sim && python3 gen_script.py
+verilator --cc --exe --build --timing --coverage -Wno-fatal --top tb_t1 tb_t1.v ../src/*.v cov_main.cpp -o sim
+./obj_dir/sim
+
+# formal proofs (needs yowasp-yosys, yosys and z3-solver)
+cd formal && yowasp-sby -f t1_core.sby && yowasp-sby -f t1_spi.sby prove
+```
+
+The reports in `sim/`, `formal/`, `experiments/` and `physical/`, and the comments in the Verilog sources, are written
+in Russian.
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).

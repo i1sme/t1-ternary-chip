@@ -1,0 +1,15 @@
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -formal t1_core.v
+prep -top t1_core
+memory_map
+opt -fast
+
+[files]
+../src/t1_core.v
