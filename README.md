@@ -55,15 +55,17 @@ frame longer than 56 clocks caused a second, unrequested write.
 
 ## Physical implementation
 
-Hardened locally with LibreLane using the Tiny Tapeout settings for a 4x2 tile block (683 by 226 micrometres).
+Hardened with LibreLane using the Tiny Tapeout settings for a 4x2 tile block (683 by 226 micrometres). The GitHub
+workflow builds the GDS and runs the Tiny Tapeout precheck and a gate-level test on every push; the numbers below are
+from a local run of the same configuration.
 
 | Check | Result |
 | --- | --- |
 | Routing, Magic DRC, Netgen LVS, antenna | clean |
-| Setup timing, 32 ns target (25 MHz with 20% margin) | met in all 9 corners, worst slack +2.4 ns at slow silicon, 100 C, 1.60 V |
+| Setup timing, 32 ns target (25 MHz with 20% margin) | met in all 9 corners, worst slack +17.6 ns at slow silicon, 100 C, 1.60 V |
 | Hold timing | met in all 9 corners |
-| Signal transition time | no pin slower than 1.5 ns in any corner (worst 1.40 ns); 240 pins remain above the 0.75 ns soft target in the slowest corner |
-| Cell area | 79 573 square micrometres, 53% of the block |
+| Signal transition time | no pin slower than 1.5 ns in any corner (worst 1.36 ns); 449 pins remain above the 0.75 ns soft target in the slowest corner |
+| Cell area | 67 976 square micrometres, 46% of the block |
 | Flip-flops | 1147 |
 
 Getting there took two RTL changes, both described in `physical/PHYSICAL.md`: the first version did not route at all
