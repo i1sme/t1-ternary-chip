@@ -127,6 +127,12 @@ verilator --cc --exe --build --timing --coverage -Wno-fatal --top tb_t1 tb_t1.v 
 cd formal && yowasp-sby -f t1_core.sby && yowasp-sby -f t1_spi.sby prove
 ```
 
+## FPGA
+
+[`fpga/`](fpga/README.md) has the build for the Tiny Tapeout FPGA breakout (iCE40UP5K: 53% of the logic cells, about 21 MHz),
+a PC program that drives T1 over SPI and compares every value with the model, and a test of that program against the RTL.
+It has not been run on a board yet.
+
 Comments in the Verilog, Python and shell sources are in English followed by the Russian original. The reports in
 `sim/`, `formal/`, `experiments/` and `physical/` are in English, with the Russian originals next to them as `*.ru.md`.
 The messages printed by the scripts and the testbench are in Russian.
