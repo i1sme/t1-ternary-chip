@@ -30,7 +30,9 @@ flowchart LR
     UPD -- "new cell value" --> W
 ```
 
-The same blocks in the placed design, one rectangle per standard cell, coloured by the register it implements:
+The same blocks on the placed chip (683 by 226 micrometres). Each small rectangle is one standard cell, coloured by the
+register it implements. The light background is filler: the logic takes 46% of the area, and the placer pulls connected
+cells together, which is why the blocks are rounded clouds and not neat rectangles.
 
 ![Placed standard cells coloured by function](physical/results/floorplan.png)
 
