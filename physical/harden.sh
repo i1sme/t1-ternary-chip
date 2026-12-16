@@ -1,4 +1,8 @@
 #!/bin/bash
+# Local hardening of T1 with the same settings Tiny Tapeout uses (ttsky template + tt-support-tools).
+# Needs Docker and the hpretl/iic-osic-tools image (LibreLane, OpenROAD, Magic, Netgen, PDK sky130A).
+# config_local.json is src/config.json plus the fields that tt-support-tools adds on the Tiny Tapeout servers.
+# Usage: bash harden.sh [build folder, /tmp/t1_harden by default]. Results and explanations are in PHYSICAL.md
 # Локальная разводка T1 теми же настройками, что даёт Tiny Tapeout (шаблон ttsky + tt-support-tools).
 # Нужен Docker и образ hpretl/iic-osic-tools (LibreLane, OpenROAD, Magic, Netgen, PDK sky130A).
 # config_local.json это src/config.json плюс поля, которые на серверах Tiny Tapeout добавляет tt-support-tools.

@@ -127,8 +127,8 @@ verilator --cc --exe --build --timing --coverage -Wno-fatal --top tb_t1 tb_t1.v 
 cd formal && yowasp-sby -f t1_core.sby && yowasp-sby -f t1_spi.sby prove
 ```
 
-The reports in `sim/`, `formal/`, `experiments/` and `physical/`, and the comments in the Verilog sources, are written
-in Russian.
+Comments in the Verilog, Python and shell sources are in English followed by the Russian original. The reports in
+`sim/`, `formal/`, `experiments/` and `physical/` and the messages printed by the scripts are in Russian.
 
 ## License
 

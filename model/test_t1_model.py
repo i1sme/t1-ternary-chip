@@ -1,4 +1,4 @@
-"""Тесты эталонной модели инференса T1. Запуск: python3 test_t1_model.py"""
+"""Tests of the reference inference model of T1. Usage: python3 test_t1_model.py / Тесты эталонной модели инференса T1. Запуск: python3 test_t1_model.py"""
 import random
 from t1_model import T1Model, N_IN, N_OUT, encode_trit, decode_trit, to_signed
 
@@ -24,17 +24,19 @@ def test_reset_state():
 
 
 def test_hand_example():
+    # Worked example: x = (5, -3, 7, 2), t = (+1, 0, -1, +1) -> sum 0
     # Пример из переписки: x = (5, -3, 7, 2), t = (+1, 0, -1, +1) -> сумма 0
     m = T1Model()
     w = [[0] * N_IN for _ in range(N_OUT)]
     w[1][:4] = [1, 0, -1, 1]
     x = [5, -3, 7, 2] + [0] * (N_IN - 4)
     load(m, w, [0, 3, 0, 0], x)
-    assert m.infer() == 1          # нейрон 1: 5 - 7 + 2 + смещение 3 = 3
+    assert m.infer() == 1          # neuron 1: 5 - 7 + 2 + bias 3 = 3 / нейрон 1: 5 - 7 + 2 + смещение 3 = 3
     assert m.y == [0, 3, 0, 0]
 
 
 def test_extremes_fit_16_bits():
+    # Largest sum by magnitude: 32 inputs of -128, all weights -1, bias +127
     # Самая большая по модулю сумма: 32 входа по -128, все веса -1, смещение +127
     m = T1Model()
     load(m, [[-1] * N_IN] * N_OUT, [127] * N_OUT, [-128] * N_IN)

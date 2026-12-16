@@ -1,3 +1,4 @@
+// Top level in the Tiny Tapeout format.
 // Верхний уровень в формате Tiny Tapeout.
 `default_nettype none
 
@@ -11,7 +12,7 @@ module tt_um_i1sme_t1 (
     input  wire       clk,
     input  wire       rst_n
 );
-    reg [1:0] rst_s;                       // синхронизатор сброса
+    reg [1:0] rst_s;                       // reset synchroniser / синхронизатор сброса
     always @(posedge clk) rst_s <= {rst_s[0], rst_n};
     wire rst_ni = rst_s[1];
 

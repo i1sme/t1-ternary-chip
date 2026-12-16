@@ -1,5 +1,9 @@
-"""Обучение на точной модели чипа (model/t1_chip.py, с настоящим LFSR).
-Подтверждает числа из быстрой разведки explore.py на выбранных настройках."""
+"""Training on the exact chip model (model/t1_chip.py, with the real LFSR).
+Confirms the numbers from the quick exploration in explore.py for the chosen settings.
+
+Обучение на точной модели чипа (model/t1_chip.py, с настоящим LFSR).
+Подтверждает числа из быстрой разведки explore.py на выбранных настройках.
+"""
 import sys, random
 import numpy as np
 sys.path.insert(0, "../model")
@@ -7,7 +11,7 @@ from t1_chip import T1Chip
 from t1_model import to_signed
 from dataset import make
 
-CONFIGS = {                     # режим: биты CTRL, порог T, запас M (в чипе умножается на 4), k
+CONFIGS = {                     # mode: CTRL bits, threshold T, margin M (multiplied by 4 in the chip), k / режим: биты CTRL, порог T, запас M (в чипе умножается на 4), k
     "A":           dict(ctrl=0b0010, thr=7, margin=128, k=0),
     "B":           dict(ctrl=0b0110, thr=0, margin=16,  k=6),
 }
@@ -36,7 +40,7 @@ def train(cfg, x_tr, y_tr, x_te, y_te, seed, epochs=5):
     for ep in range(epochs):
         rng.shuffle(order)
         for n in order:
-            for i in range(32): chip.core.x[i] = int(x_tr[n][i])   # то же, что запись в регистры X
+            for i in range(32): chip.core.x[i] = int(x_tr[n][i])   # same as writing the X registers / то же, что запись в регистры X
             chip.label = int(y_tr[n])
             chip.write(0x01, cfg["ctrl"])
         accs.append(accuracy(chip, x_te, y_te))

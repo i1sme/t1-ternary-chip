@@ -1,4 +1,12 @@
-"""Длинная случайная проверка обучения (критерий 3 спецификации): не менее 100 000 шагов в каждом режиме.
+"""Long random training check (specification criterion 3): at least 100 000 steps in each mode.
+
+The steps form a chain: the chip state is not reloaded, so any divergence from the model
+persists and shows up at the comparisons. Every step changes two inputs and the label and reads one
+random address. Every 64 steps the whole state is compared. Every 256 steps the settings,
+the LFSR seed and some weights and biases change, so that weights do not freeze at the limits.
+The line format is the same as in gen_script.py. Usage: python3 gen_long.py [steps per mode]
+
+Длинная случайная проверка обучения (критерий 3 спецификации): не менее 100 000 шагов в каждом режиме.
 
 Шаги идут цепочкой: состояние чипа не перезагружается, поэтому любое расхождение с моделью
 сохраняется и всплывает на сверках. На каждом шаге меняются два входа и метка и читается один

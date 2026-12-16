@@ -1,7 +1,8 @@
-"""Проверка самих тестов: в RTL вносится одна ошибка, сценарий обязан её поймать."""
+"""Check of the tests themselves: one bug is injected into the RTL, and the scenario must catch it. / Проверка самих тестов: в RTL вносится одна ошибка, сценарий обязан её поймать."""
 import subprocess, shutil, os, sys
+# before running: python3 gen_script.py (script.hex and script_len.vh are needed)
 # перед запуском: python3 gen_script.py (нужны script.hex и script_len.vh)
-SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # корень репозитория
+SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # repository root / корень репозитория
 MUTS = [
     ("(y_j <  m4)", "(y_j <= m4)"),
     ("(y_j > -m4)", "(y_j >= -m4)"),
@@ -15,12 +16,14 @@ MUTS = [
     ("upd && ph && (i == 5'd31) && (e_pos || e_neg)", "upd && ph && (i == 5'd30) && (e_pos || e_neg)"),
     ("wire x_pos = !x_i[7] && (x_i != 8'sd0);", "wire x_pos = !x_i[7];"),
     ("~(8'hFF << kexp)", "~(8'hFE << kexp)"),
+    # stage 8: shared read multiplexer and reset as a write of zero
     # этап 8: общий мультиплексор чтения и сброс через запись нуля
     ("bus_rdata = busy ? 8'h00 : {3'b000, cell_w};", "bus_rdata = {3'b000, cell_w};"),
     ("bus_rdata = busy ? 8'h00 : x_i_mux;", "bus_rdata = x_i_mux;"),
     ("wire [4:0] w_din = rst_n ? w_data    : 5'd0;", "wire [4:0] w_din = w_data;"),
     ("wire [7:0] x_din = rst_n ? bus_wdata : 8'd0;", "wire [7:0] x_din = bus_wdata;"),
     ("x_raddr = busy ? i : bus_addr[4:0];", "x_raddr = upd ? i : bus_addr[4:0];"),
+    # two cycles per weight
     # два такта на вес
     ("always @(posedge clk) if (busy && !ph) begin cell_q <= cell_w; x_q <= x_i_mux; end", "always @(posedge clk) if (busy) begin cell_q <= cell_w; x_q <= x_i_mux; end"),
     ("wire       upd_w_we   = upd && ph &&", "wire       upd_w_we   = upd &&"),

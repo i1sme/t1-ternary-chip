@@ -1,5 +1,9 @@
-"""Быстрое сравнение режимов обучения (numpy). Арифметика та же, что в чипе,
-но случайность в режиме B берётся из numpy, а не из LFSR: это разведка, а не эталон."""
+"""Quick comparison of the training modes (numpy). The arithmetic is the same as in the chip,
+but randomness in mode B comes from numpy and not from the LFSR: this is exploration, not the reference.
+
+Быстрое сравнение режимов обучения (numpy). Арифметика та же, что в чипе,
+но случайность в режиме B берётся из numpy, а не из LFSR: это разведка, а не эталон.
+"""
 import sys, itertools
 import numpy as np
 from dataset import make
@@ -9,15 +13,15 @@ N_IN, N_OUT = 32, 4
 
 def run(mode, x_tr, y_tr, x_te, y_te, epochs, seed, T=4, M=64, k=3, lat_bits=5):
     rng = np.random.default_rng(seed)
-    lat = np.zeros((N_OUT, N_IN), dtype=np.int64)       # режим A и "обычные веса": скрытый вес
-    trit = np.zeros((N_OUT, N_IN), dtype=np.int64)      # режим B: сам трит
+    lat = np.zeros((N_OUT, N_IN), dtype=np.int64)       # mode A and "ordinary weights": latent weight / режим A и "обычные веса": скрытый вес
+    trit = np.zeros((N_OUT, N_IN), dtype=np.int64)      # mode B: the trit itself / режим B: сам трит
     b = np.zeros(N_OUT, dtype=np.int64)
     lo, hi = -(1 << (lat_bits - 1)), (1 << (lat_bits - 1)) - 1
 
     def weights():
         if mode == "A":    return (lat >= T).astype(np.int64) - (lat <= -T).astype(np.int64)
         if mode in ("B", "B2"): return trit
-        return lat                                      # "full": обычные многобитные веса
+        return lat                                      # "full": ordinary multi-bit weights / "full": обычные многобитные веса
 
     def accuracy(x, y):
         return float(np.mean(np.argmax(x @ weights().T + b, axis=1) == y))
@@ -31,11 +35,11 @@ def run(mode, x_tr, y_tr, x_te, y_te, epochs, seed, T=4, M=64, k=3, lat_bits=5):
             for j in range(N_OUT):
                 if j == c and yv[j] < M:        e[j] = 1
                 elif j != c and yv[j] > -M:     e[j] = -1
-            d = np.outer(e, np.sign(x))                  # направление обновления каждого веса
+            d = np.outer(e, np.sign(x))                  # update direction of every weight / направление обновления каждого веса
             if mode in ("B", "B2"):
-                if mode == "B":                           # шаг с постоянной вероятностью 2^-k
+                if mode == "B":                           # step with constant probability 2^-k / шаг с постоянной вероятностью 2^-k
                     fire = rng.random(d.shape) < 2.0 ** -k
-                else:                                     # B2: вероятность шага пропорциональна |x_i|
+                else:                                     # B2: step probability proportional to |x_i| / B2: вероятность шага пропорциональна |x_i|
                     fire = rng.random(d.shape) < (np.abs(x) / 128.0) * 2.0 ** -k
                 trit[:] = np.clip(trit + d * fire, -1, 1)
             elif mode == "A":

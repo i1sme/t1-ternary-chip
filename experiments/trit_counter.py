@@ -1,8 +1,15 @@
-"""Скрытый вес как счётчик из n тритов уравновешенной троичной системы.
+"""Latent weight as a counter of n balanced-ternary trits.
+Range: -(3^n-1)/2 .. +(3^n-1)/2. Working weight = the top trit of the counter,
+that is +1 for values >= (3^(n-1)+1)/2, -1 for <= -(3^(n-1)+1)/2, otherwise 0.
+Compared with the binary limits of mode A (-2^(b-1) .. 2^(b-1)-1) at the best threshold T.
+The learning rule is the same as in explore.py (mode A). Usage: python3 trit_counter.py flip sigma
+
+Скрытый вес как счётчик из n тритов уравновешенной троичной системы.
 Диапазон: -(3^n-1)/2 .. +(3^n-1)/2. Рабочий вес = старший трит счётчика,
 то есть +1 при значении >= (3^(n-1)+1)/2, -1 при <= -(3^(n-1)+1)/2, иначе 0.
 Сравнение с двоичными границами режима A (-2^(b-1) .. 2^(b-1)-1) при лучшем пороге T.
-Правило обучения то же, что в explore.py (режим A). Запуск: python3 trit_counter.py flip sigma"""
+Правило обучения то же, что в explore.py (режим A). Запуск: python3 trit_counter.py flip sigma
+"""
 import sys
 import numpy as np
 from dataset import make

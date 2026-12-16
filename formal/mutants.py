@@ -1,5 +1,9 @@
-"""Проверка самих свойств: в RTL вносится одна ошибка, формальное доказательство обязано сломаться.
-Запуск из папки formal: python3 mutants.py   (нужны yowasp-sby, yosys, z3 в PATH)"""
+"""Check of the properties themselves: one bug is injected into the RTL, and the formal proof must fail.
+Run from the formal folder: python3 mutants.py   (needs yowasp-sby, yosys, z3 in PATH)
+
+Проверка самих свойств: в RTL вносится одна ошибка, формальное доказательство обязано сломаться.
+Запуск из папки formal: python3 mutants.py   (нужны yowasp-sby, yosys, z3 в PATH)
+"""
 import subprocess, shutil, os
 HERE = os.path.dirname(os.path.abspath(__file__)); RTL = os.path.join(HERE, "..", "src")
 MUTS = [
