@@ -10,7 +10,29 @@ open in the literature: how much hidden state does a ternary weight need in orde
 Status: design, verification and local physical implementation are done. The design has not been submitted to a
 shuttle yet, and nothing here has been measured on silicon.
 
-![Layout after place and route](physical/results/layout.png)
+```mermaid
+flowchart LR
+    HOST([Host MCU]) -- "SPI mode 0: SCK, CS_N, MOSI, MISO" --> SPI["SPI slave<br/>3-byte frames"]
+    SPI -- "address, data, write" --> REGS["Registers<br/>CTRL, STATUS, LABEL,<br/>T, M, k, WLIM"]
+    SPI --> X["Input memory X<br/>32 x 8 bits"]
+    SPI --> W["Weight memory W<br/>128 cells x 5 bits<br/>(trit = 2 bits of a cell)"]
+    REGS --> FSM["Sequencer<br/>2 cycles per weight<br/>260 cycles inference<br/>516 cycles training step"]
+    FSM --> X
+    FSM --> W
+    X --> ADD["Shared adder<br/>add, subtract or skip<br/>by the weight trit"]
+    W --> ADD
+    ADD --> Y["Sums Y, 4 x 16 bits<br/>plus biases B"]
+    Y --> ARG["Argmax"]
+    ARG -- "RESULT, DONE, BUSY, ERR" --> PINS([Output pins])
+    Y --> UPD["Update rule<br/>mode A: latent counter +-1<br/>mode B: trit +-1 with prob. 2^-k"]
+    REGS --> UPD
+    LFSR["16-bit LFSR"] --> UPD
+    UPD -- "new cell value" --> W
+```
+
+The same blocks in the placed design, one rectangle per standard cell, coloured by the register it implements:
+
+![Placed standard cells coloured by function](physical/results/floorplan.png)
 
 ## Why ternary
 
@@ -67,6 +89,9 @@ from a local run of the same configuration.
 | Signal transition time | no pin slower than 1.5 ns in any corner (worst 1.36 ns); 449 pins remain above the 0.75 ns soft target in the slowest corner |
 | Cell area | 67 976 square micrometres, 46% of the block |
 | Flip-flops | 1147 |
+
+The picture above is drawn by `physical/render_layout.py` from the placed DEF and the netlist. The usual all-layer render
+(`physical/results/layout.png`) is one flat colour because the top-metal power straps cover the cells.
 
 Getting there took two RTL changes, both described in `physical/PHYSICAL.md`: the first version did not route at all
 (two separate 128:1 read multiplexers on the weight memory), and the single-cycle weight update left no timing slack
