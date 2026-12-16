@@ -1,86 +1,90 @@
-# Проверка RTL против модели, этапы 5, 6 и 8 (обновлено 15.12.2026)
+# RTL versus model, stages 5, 6 and 8 (updated 15 Dec 2026)
 
-RTL: `src/t1_core.v` с обучением (режимы A и B, LFSR, границы WLIM). Эталон: `model/t1_chip.py`.
-На этапе 8 память в RTL переделана (общий мультиплексор чтения, сброс через запись нуля), а каждый вес обрабатывается за два такта
-(прямой проход 260 тактов, шаг обучения 516), поэтому всё ниже прогнано заново 15.12.2026 на этом RTL.
-Проверка итоговой схемы на вентилях описана в `physical/PHYSICAL.md`.
+Русская версия: [COVERAGE.ru.md](COVERAGE.ru.md).
 
-## Что прогнано
+RTL: `src/t1_core.v` with training (modes A and B, LFSR, WLIM limits). Reference: `model/t1_chip.py`.
+At stage 8 the memory in the RTL was reworked (shared read multiplexer, reset as a write of zero), and each weight is processed in two cycles
+(forward pass 260 cycles, training step 516), so everything below was re-run on 15 Dec 2026 on this RTL.
+The check of the final gate-level netlist is described in `physical/PHYSICAL.md`.
 
-| Прогон | Объём | Icarus Verilog 12.0 | Verilator 5.020 |
+## What was run
+
+| Run | Size | Icarus Verilog 12.0 | Verilator 5.020 |
 | --- | --- | --- | --- |
-| Основной сценарий `gen_script.py` | 210 476 операций SPI, 1364 запуска (прямой проход и обучение) | на новом RTL не запускался (до переделки памяти проходил, 25 минут) | проходит, около 2,5 минуты |
-| Длинный случайный `gen_long.py` | 1 708 785 операций, 100 000 шагов обучения в режиме A и 100 000 в режиме B | не запускался (оценка: несколько часов) | проходит, около 10 минут |
+| Main scenario `gen_script.py` | 210 476 SPI operations, 1364 starts (forward pass and training) | not run on the new RTL (passed before the memory rework, 25 minutes) | passes, about 2.5 minutes |
+| Long random `gen_long.py` | 1 708 785 operations, 100 000 training steps in mode A and 100 000 in mode B | not run (estimate: several hours) | passes, about 10 minutes |
 
-Основной сценарий: сброс, все регистры и вся память с прямыми и инверсными шаблонами, несуществующие адреса,
-оборванные кадры SPI, кадры с лишними тактами SCK, направленные проверки прямого прохода и шага обучения (граница запаса ровно 4*M,
-насыщение на каждой границе WLIM, веса за границами, насыщение смещений, каждое k, код 10, нулевой LFSR,
-чтение памяти и STATUS во время шага обучения),
-300 случайных прямых проходов, 300 случайных шагов обучения, три цепочки по 160 шагов на настоящем наборе данных.
+Main scenario: reset, all registers and the whole memory with direct and inverted patterns, non-existent addresses,
+truncated SPI frames, frames with extra SCK cycles, directed checks of the forward pass and the training step (margin boundary at exactly 4*M,
+saturation at every WLIM limit, weights beyond the limits, bias saturation, every k, code 10, zero LFSR,
+reads of memory and STATUS during a training step),
+300 random forward passes, 300 random training steps, three chains of 160 steps on the real dataset.
 
-Длинный сценарий закрывает критерий 3 спецификации (не менее 100 000 случайных шагов в каждом режиме).
-Оговорка: он пройден только в Verilator.
+The long scenario covers criterion 3 of the specification (at least 100 000 random steps in each mode).
+Caveat: it was passed in Verilator only.
 
-## Покрытие (Verilator, основной сценарий)
+## Coverage (Verilator, main scenario)
 
-- строки: все выполняются;
-- переключения: не переключаются только биты, постоянные по замыслу: `uo_out[7:6]`, `uio_out`, `uio_oe`
-  (резервные выводы), старшие биты `thr_s` и `lim_hi` (расширение нулями), старший бит `k_mask` (k не больше 7).
+- lines: all executed;
+- toggles: the only bits that do not toggle are constant by design: `uo_out[7:6]`, `uio_out`, `uio_oe`
+  (reserved pins), the top bits of `thr_s` and `lim_hi` (zero extension), the top bit of `k_mask` (k is at most 7).
 
-## Проверка самих тестов внесением ошибок (`mutants.py`)
+## Mutation testing of the tests (`mutants.py`)
 
-В `t1_core.v` вносится одна ошибка, основной сценарий обязан её поймать. Прогон 15.12.2026 на RTL этапа 8 с двумя тактами на вес.
-Ошибку SPI, найденную формально на этапе 6 (счётчик бит не останавливался), новая проверка сценария тоже ловит.
+One bug is injected into `t1_core.v`, and the main scenario must catch it. Run of 15 Dec 2026 on the stage 8 RTL with two cycles per weight.
+The SPI bug found formally at stage 6 (the bit counter did not stop) is also caught by the new scenario check.
 
-| № | Ошибка | Итог |
+| No. | Bug | Outcome |
 | --- | --- | --- |
-| 1 | `(y_j < m4) -> (y_j <= m4)` | поймана (ОШИБОК: 551) |
-| 2 | `(y_j > -m4) -> (y_j >= -m4)` | поймана (ОШИБОК: 459) |
-| 3 | `-lim_hi - 6'sd1; -> -lim_hi;` | поймана (ОШИБОК: 3028) |
-| 4 | `(b_neg ? 2'b00 : 2'b01) -> 2'b01` | поймана (ОШИБОК: 1455) |
-| 5 | `lfsr_adv16[3] ^ lfsr_adv16[5] -> lfsr_adv16[3] ^ lfsr_adv16[4]` | поймана (ОШИБОК: 4842) |
-| 6 | `(b_j == 8'sd127) ? b_j -> 1'b0 ? b_j` | поймана (ОШИБОК: 42) |
-| 7 | `latent < lim_hi -> latent <= lim_hi` | поймана (ОШИБОК: 7498) |
-| 8 | `(!mode_b \|\| fire) -> 1'b1` | поймана (ОШИБОК: 10061) |
-| 9 | `if (train) upd <= 1'b1; -> if (train && !mode_b) upd <= 1'b1;` | поймана (ОШИБОК: 6656) |
-| 10 | `upd && ph && (i == 5'd31) && (e_pos \|\| e_neg) -> upd && ph && (i == 5'd30) && (e_pos \|\| e_neg)` | не поймана (все проверки пройдены) |
-| 11 | `wire x_pos = !x_i[7] && (x_i != 8'sd0); -> wire x_pos = !x_i[7];` | поймана (ОШИБОК: 7505) |
-| 12 | `~(8'hFF << kexp) -> ~(8'hFE << kexp)` | поймана (ОШИБОК: 3183) |
-| 13 | `bus_rdata = busy ? 8'h00 : {3'b000, cell_w}; -> bus_rdata = {3'b000, cell_w};` | поймана (ОШИБОК: 5) |
-| 14 | `bus_rdata = busy ? 8'h00 : x_i_mux; -> bus_rdata = x_i_mux;` | поймана (ОШИБОК: 3) |
-| 15 | `wire [4:0] w_din = rst_n ? w_data : 5'd0; -> wire [4:0] w_din = w_data;` | не поймана (все проверки пройдены) |
-| 16 | `wire [7:0] x_din = rst_n ? bus_wdata : 8'd0; -> wire [7:0] x_din = bus_wdata;` | не поймана (все проверки пройдены) |
-| 17 | `x_raddr = busy ? i : bus_addr[4:0]; -> x_raddr = upd ? i : bus_addr[4:0];` | поймана (ОШИБОК: 15312) |
-| 18 | `always @(posedge clk) if (busy && !ph) begin cell_q <= cell_w; x_q <= x_i_mux; end -> always @(posedge clk) if (busy) begin cell_q <= cell_w; x_q <= x_i_mux; end` | не поймана (все проверки пройдены) |
-| 19 | `wire upd_w_we = upd && ph && -> wire upd_w_we = upd &&` | поймана (ОШИБОК: 8088) |
-| 20 | `end else if (upd && ph) begin lfsr -> end else if (upd) begin lfsr` | поймана (ОШИБОК: 4784) |
+| 1 | `(y_j < m4) -> (y_j <= m4)` | caught (551 errors) |
+| 2 | `(y_j > -m4) -> (y_j >= -m4)` | caught (459 errors) |
+| 3 | `-lim_hi - 6'sd1; -> -lim_hi;` | caught (3028 errors) |
+| 4 | `(b_neg ? 2'b00 : 2'b01) -> 2'b01` | caught (1455 errors) |
+| 5 | `lfsr_adv16[3] ^ lfsr_adv16[5] -> lfsr_adv16[3] ^ lfsr_adv16[4]` | caught (4842 errors) |
+| 6 | `(b_j == 8'sd127) ? b_j -> 1'b0 ? b_j` | caught (42 errors) |
+| 7 | `latent < lim_hi -> latent <= lim_hi` | caught (7498 errors) |
+| 8 | `(!mode_b \|\| fire) -> 1'b1` | caught (10061 errors) |
+| 9 | `if (train) upd <= 1'b1; -> if (train && !mode_b) upd <= 1'b1;` | caught (6656 errors) |
+| 10 | `upd && ph && (i == 5'd31) && (e_pos \|\| e_neg) -> upd && ph && (i == 5'd30) && (e_pos \|\| e_neg)` | not caught (all checks passed) |
+| 11 | `wire x_pos = !x_i[7] && (x_i != 8'sd0); -> wire x_pos = !x_i[7];` | caught (7505 errors) |
+| 12 | `~(8'hFF << kexp) -> ~(8'hFE << kexp)` | caught (3183 errors) |
+| 13 | `bus_rdata = busy ? 8'h00 : {3'b000, cell_w}; -> bus_rdata = {3'b000, cell_w};` | caught (5 errors) |
+| 14 | `bus_rdata = busy ? 8'h00 : x_i_mux; -> bus_rdata = x_i_mux;` | caught (3 errors) |
+| 15 | `wire [4:0] w_din = rst_n ? w_data : 5'd0; -> wire [4:0] w_din = w_data;` | not caught (all checks passed) |
+| 16 | `wire [7:0] x_din = rst_n ? bus_wdata : 8'd0; -> wire [7:0] x_din = bus_wdata;` | not caught (all checks passed) |
+| 17 | `x_raddr = busy ? i : bus_addr[4:0]; -> x_raddr = upd ? i : bus_addr[4:0];` | caught (15312 errors) |
+| 18 | `always @(posedge clk) if (busy && !ph) begin cell_q <= cell_w; x_q <= x_i_mux; end -> always @(posedge clk) if (busy) begin cell_q <= cell_w; x_q <= x_i_mux; end` | not caught (all checks passed) |
+| 19 | `wire upd_w_we = upd && ph && -> wire upd_w_we = upd &&` | caught (8088 errors) |
+| 20 | `end else if (upd && ph) begin lfsr -> end else if (upd) begin lfsr` | caught (4784 errors) |
 
-Поймано 16 из 20. Четыре непойманные:
+16 of 20 caught. The four that were not:
 
-- Ошибка 10 (смещение обновляется на весе 30 вместо 31) не меняет поведение чипа: ошибка нейрона не зависит
-  от смещения внутри обхода, поэтому итог шага тот же. Это равнозначная замена, а не дыра в тестах.
-- Ошибки 15 и 16 (при сбросе в память W и X пишется не ноль, а то, что стоит на шине данных) снаружи не видны,
-  пока сброс длится два такта и больше: приёмник SPI на первом такте сброса сам обнуляет шину данных.
-  Тестбенч держит сброс 5 тактов. Отличие проявилось бы только при сбросе ровно в один такт.
-  Формальное свойство C10 (состояние после любого сброса, даже в один такт) обе ошибки ловит.
-- Ошибка 18 (регистры чтения обновляются на каждом такте операции, а не только в фазе чтения) не меняет поведение:
-  между фазой чтения и фазой вычисления адрес не меняется, поэтому повторное чтение даёт то же значение. Равнозначная замена.
+- Bug 10 (the bias is updated on weight 30 instead of 31) does not change the behaviour of the chip: the neuron error does not depend
+  on the bias within the walk, so the result of the step is the same. This is an equivalent mutant, not a hole in the tests.
+- Bugs 15 and 16 (on reset, W and X memory get what is on the data bus instead of zero) are not visible from outside
+  as long as reset lasts two cycles or more: the SPI slave clears the data bus itself on the first reset cycle.
+  The testbench holds reset for 5 cycles. The difference would show only with a reset of exactly one cycle.
+  Formal property C10 (state after any reset, even a one-cycle one) catches both.
+- Bug 18 (the read registers update on every cycle of the operation, not only in the read phase) does not change the behaviour:
+  the address does not change between the read phase and the compute phase, so the repeated read gives the same value. Equivalent mutant.
 
-## Известные пробелы
+## Known gaps
 
-- Запись по шине во время операции симуляция не проверяет (кадр записи при SPI 2 МГц длиннее операции).
-  Закрыто формально: свойства C5, C8, C9 в `formal/README.md`. Чтение во время шага обучения сценарий проверяет (раздел 10.9).
-- Сброс посреди операции и сброс длиной в один такт сценарий не проверяет. Закрыто формально: свойство C10.
-- Основной сценарий на новом RTL пройден только в Verilator (RTL и вентили), в Icarus не повторялся.
-- Покрытие условий внутри выражений Verilator 5.020 не измеряет. Есть покрытие строк (включая ветви if и case)
-  и переключений.
-- Симуляция на вентилях идёт без задержек (проверяет логику схемы после разводки). Времена проверяет статический анализ, `physical/PHYSICAL.md`.
+- Simulation does not check a bus write during an operation (a write frame at SPI 2 MHz is longer than the operation).
+  Closed formally: properties C5, C8, C9 in `formal/README.md`. Reads during a training step are checked by the scenario (section 10.9).
+- A reset in the middle of an operation and a one-cycle reset are not checked by the scenario. Closed formally: property C10.
+- The main scenario on the new RTL was passed in Verilator only (RTL and gates), not repeated in Icarus.
+- Verilator 5.020 does not measure condition coverage inside expressions. There is line coverage (including if and case branches)
+  and toggle coverage.
+- Gate-level simulation runs without delays (it checks the logic of the netlist after routing). Timing is checked by static analysis, `physical/PHYSICAL.md`.
 
-## Как повторить
+## How to reproduce
 
     python3 gen_script.py
     iverilog -g2012 -o tb.vvp tb_t1.v ../src/*.v && vvp tb.vvp
     verilator --cc --exe --build --timing --coverage -Wno-fatal --top tb_t1 tb_t1.v ../src/*.v cov_main.cpp -o sim
     ./obj_dir/sim && verilator_coverage --annotate ann --annotate-all coverage.dat
-    # длинный прогон: python3 gen_long.py, затем та же сборка Verilator с ключом -DLONG
-    # long.hex (12 МБ) в папке не хранится, он строится заново за минуту
+    # long run: python3 gen_long.py, then the same Verilator build with -DLONG
+    # long.hex (12 MB) is not stored in the folder, it is rebuilt in a minute
+
+The testbench prints its messages in Russian: `ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ` means "all checks passed", `ОШИБОК: N` means "N errors".

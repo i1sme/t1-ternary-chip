@@ -1,184 +1,187 @@
-# Физическое проектирование T1, этап 8 (15.12.2026)
+# Physical design of T1, stage 8 (15 Dec 2026)
 
-Числа ниже получены до переименования верхнего модуля из `tt_um_t1` в `tt_um_i1sme_t1`; логика при переименовании не менялась.
+Русская версия: [PHYSICAL.ru.md](PHYSICAL.ru.md). This document is chronological: the settings and numbers in force are
+in the last section.
 
-Физическое проектирование это путь от Verilog до рисунка слоёв кристалла (файл GDS). Его делает LibreLane,
-тот же набор программ, которым Tiny Tapeout собирает проекты: синтез (Yosys), размещение ячеек и разводка
-проводов (OpenROAD), проверка правил рисунка (Magic DRC), сверка рисунка со схемой (Netgen LVS),
-анализ времён (OpenSTA).
+The numbers below were obtained before the top module was renamed from `tt_um_t1` to `tt_um_i1sme_t1`; the rename did not change the logic.
 
-Прогон локальный: образ Docker `hpretl/iic-osic-tools` (LibreLane 3.1.0.dev8, PDK sky130A), настройки из шаблона
-Tiny Tapeout `ttsky` (площадка 4x2 ячейки, 682,64 × 225,76 мкм, разводка до слоя met4). Это не сборка на серверах
-Tiny Tapeout: её и их проверку перед подачей (precheck) проект пройдёт на этапе 9.
+Physical design is the path from Verilog to the drawing of the chip layers (a GDS file). It is done by LibreLane,
+the same tool set Tiny Tapeout uses to build projects: synthesis (Yosys), cell placement and wire
+routing (OpenROAD), layout rule check (Magic DRC), layout versus schematic (Netgen LVS),
+timing analysis (OpenSTA).
 
-    bash physical/harden.sh   # около 25 минут, итог в /tmp/t1_harden/runs/run/final
+The run is local: Docker image `hpretl/iic-osic-tools` (LibreLane 3.1.0.dev8, PDK sky130A), settings from the
+Tiny Tapeout `ttsky` template (4x2 tile block, 682.64 by 225.76 um, routing up to met4). This is not the build on the
+Tiny Tapeout servers: that build and their pre-submission check (precheck) come at stage 9.
 
-## Итог последнего прогона
+    bash physical/harden.sh   # about 25 minutes, result in /tmp/t1_harden/runs/run/final
 
-| Проверка | Результат |
+## Result of the last run
+
+| Check | Result |
 | --- | --- |
-| Разводка | 0 нарушений, длина проводов 293 мм |
-| Правила рисунка (Magic DRC) | 0 ошибок |
-| Сверка рисунка со схемой (LVS) | совпадает, 0 расхождений |
-| Антенны | 0 нарушений, вставлено 41 защитный диод |
-| Время установки, цель 32 нс (25 МГц с запасом 20%) | сходится во всех 9 углах; худший запас +2,39 нс |
-| Время удержания | сходится во всех 9 углах; худший запас +0,12 нс |
-| Симуляция на вентилях | весь основной сценарий проходит (см. ниже) |
-| Площадь ячеек | 79 573 мкм², заполнение 53% площадки |
-| Фронты сигналов | ни одного вывода положе 1,5 нс ни в одном углу, худший 1,40 нс; нарушений по ёмкости нет |
-| Триггеры | 1147 |
-| Оценка мощности при 25 МГц | 4,2 мВт |
+| Routing | 0 violations, wire length 293 mm |
+| Layout rules (Magic DRC) | 0 errors |
+| Layout versus schematic (LVS) | match, 0 differences |
+| Antennas | 0 violations, 41 protection diodes inserted |
+| Setup time, 32 ns target (25 MHz with 20% margin) | met in all 9 corners; worst slack +2.39 ns |
+| Hold time | met in all 9 corners; worst slack +0.12 ns |
+| Gate-level simulation | the whole main scenario passes (see below) |
+| Cell area | 79 573 um2, 53% of the block |
+| Signal edges | no pin slower than 1.5 ns in any corner, worst 1.40 ns; no capacitance violations |
+| Flip-flops | 1147 |
+| Power estimate at 25 MHz | 4.2 mW |
 
-Угол это сочетание условий, при которых считаются задержки: кремний быстрый, типичный или медленный,
-температура, напряжение, и три варианта паразитных ёмкостей проводов. Худший для времени установки:
-медленный кремний, 100 °C, 1,60 В. В нём самый длинный путь занимает 29,6 нс (предел около 33 МГц).
-В типичных условиях (25 °C, 1,80 В) тот же путь 15,2 нс. Запас в худшем углу мал не из-за логики: оптимизатор
-тратит свободное время на буферы, выпрямляющие фронты. С более мягкими настройками тот же RTL даёт запас +11,3 нс.
+A corner is a combination of conditions for which delays are computed: fast, typical or slow silicon,
+temperature, voltage, and three variants of wire parasitics. The worst one for setup time is
+slow silicon, 100 C, 1.60 V. There the longest path takes 29.6 ns (a limit of about 33 MHz).
+In typical conditions (25 C, 1.80 V) the same path takes 15.2 ns. The slack in the worst corner is small not because of the logic: the optimiser
+spends the free time on buffers that sharpen the edges. With milder settings the same RTL gives +11.3 ns of slack.
 
-Файлы итога лежат в `results/`: `floorplan.png` (ячейки, раскрашенные по назначению, рисует `render_layout.py`), `layout.png` (все слои сразу; сплошной цвет, потому что верхние шины питания закрывают ячейки), `timing_summary.rpt`, `metrics.csv`, отчёт DRC.
-Сам рисунок GDS и схема из вентилей в репозитории не хранятся (13 МБ), их заново строит `harden.sh` или сборка GitHub.
+The result files are in `results/`: `floorplan.png` (cells coloured by function, drawn by `render_layout.py`), `layout.png` (all layers at once; a flat colour, because the top power straps cover the cells), `timing_summary.rpt`, `metrics.csv`, the DRC report.
+The GDS itself and the gate-level netlist are not stored in the repository (13 MB); `harden.sh` or the GitHub build regenerates them.
 
-## Что пришлось изменить в RTL
+## What had to change in the RTL
 
-Первый прогон не развёлся: провода заняли 97,5% доступных дорожек, детальная разводка остановилась на
-80 тысячах нарушений. Причины оказались в описании памяти, а не в настройках.
+The first run did not route: the wires took 97.5% of the available tracks, and detailed routing stopped at
+80 thousand violations. The causes were in the way the memory was described, not in the settings.
 
-1. Память весов и входов читалась в двух местах: автоматом (`w[idx]`) и шиной (`w[bus_addr]`). Синтез построил
-   два отдельных мультиплексора 128 в 1, и выход каждой ячейки шёл в оба. Теперь мультиплексор один:
-   во время операции адрес даёт автомат, вне операции шина.
-2. У каждого бита памяти было два вентиля вокруг триггера (сброс и удержание значения). Теперь сброс сделан
-   как запись нуля во все ячейки сразу, и синтез берёт триггер со встроенным разрешением записи.
-3. Адрес записи и адрес чтения памяти весов теперь один сигнал, дешифратор общий.
+1. The weight and input memories were read in two places: by the state machine (`w[idx]`) and by the bus (`w[bus_addr]`). Synthesis built
+   two separate 128:1 multiplexers, and the output of every cell went to both. Now there is one multiplexer:
+   during an operation the address comes from the state machine, otherwise from the bus.
+2. Every memory bit had two gates around its flip-flop (reset and hold). Now reset is done
+   as a write of zero to all cells at once, and synthesis picks a flip-flop with a built-in write enable.
+3. The write address and the read address of the weight memory are now one signal with a shared decoder.
 
-| | Было | Стало |
+| | Before | After |
 | --- | --- | --- |
-| Площадь после синтеза LibreLane | 63 711 мкм² | 50 891 мкм² |
-| Длина проводов (оценка глобальной разводки) | 885 мм | 396 мм |
-| Загрузка дорожек | 97,5%, переполнение | 56% на самом занятом слое, переполнения нет |
+| Area after LibreLane synthesis | 63 711 um2 | 50 891 um2 |
+| Wire length (global routing estimate) | 885 mm | 396 mm |
+| Track usage | 97.5%, overflow | 56% on the busiest layer, no overflow |
 
-Одно следствие видно снаружи: чтение памяти W и X по шине во время операции теперь возвращает 0x00.
-Раньше это не было определено спецификацией и не проверялось. Теперь это записано в спецификации,
-проверяется сценарием (раздел 10.9 в `sim/gen_script.py`) и доказано формально (свойство C9).
+One consequence is visible from outside: a bus read of W and X memory during an operation now returns 0x00.
+Before, this was not defined by the specification and was not checked. Now it is written in the specification,
+checked by the scenario (section 10.9 in `sim/gen_script.py`) and formally proved (property C9).
 
-После изменения всё проверено заново: модель против RTL (210 476 операций и 200 000 случайных шагов обучения),
-формальные доказательства, проверка тестов внесением ошибок. Подробности в `sim/COVERAGE.md` и `formal/README.md`.
+After the change everything was verified again: model against RTL (210 476 operations and 200 000 random training steps),
+formal proofs, mutation testing of the tests. Details are in `sim/COVERAGE.md` and `formal/README.md`.
 
-## Что изменено в настройках LibreLane
+## What was changed in the LibreLane settings
 
-Шаблон Tiny Tapeout оптимизирует времена только для типичных условий. С ним прогон прошёл DRC и LVS, но в худшем
-углу пути не хватало 7 нс: в длинные провода были вставлены цепочки из медленных буферов задержки. В `config.json` добавлено:
+The Tiny Tapeout template optimises timing for typical conditions only. With it the run passed DRC and LVS, but in the worst
+corner a path was 7 ns short: chains of slow delay buffers had been inserted into long wires. Added to `config.json`:
 
-- `RSZ_CORNERS`, `CTS_CORNERS`: оптимизировать под медленный угол (установка) и быстрый (удержание);
-- `EXTRA_EXCLUDED_CELLS`: не использовать буферы задержки `clkdlybuf4s*` для усиления сигналов;
-- `RUN_POST_GRT_RESIZER_TIMING`: ещё один проход оптимизации после глобальной разводки;
-- `DESIGN_REPAIR_*`, `GRT_DESIGN_REPAIR_*`: больший запас по фронтам и ёмкости, предел длины провода 250 мкм;
-- `EXTRA_EXCLUDED_CELLS`: также запрещены самые слабые буферы `buf_1` и `clkbuf_1`;
-- `RUN_POST_GRT_DESIGN_REPAIR`: проход исправления фронтов после глобальной разводки.
+- `RSZ_CORNERS`, `CTS_CORNERS`: optimise for the slow corner (setup) and the fast one (hold);
+- `EXTRA_EXCLUDED_CELLS`: do not use the `clkdlybuf4s*` delay buffers to drive signals;
+- `RUN_POST_GRT_RESIZER_TIMING`: one more optimisation pass after global routing;
+- `DESIGN_REPAIR_*`, `GRT_DESIGN_REPAIR_*`: a larger margin for edges and capacitance, wire length limit of 250 um;
+- `EXTRA_EXCLUDED_CELLS`: the weakest buffers `buf_1` and `clkbuf_1` are also forbidden;
+- `RUN_POST_GRT_DESIGN_REPAIR`: an edge repair pass after global routing.
 
-## Симуляция на вентилях
+## Gate-level simulation
 
-Итоговая схема `tt_um_i1sme_t1.nl.v` (вентили и триггеры после разводки, со всеми буферами) прогнана тем же тестбенчем
-и тем же сценарием, что и RTL, на моделях ячеек из PDK:
+The final netlist `tt_um_i1sme_t1.nl.v` (gates and flip-flops after routing, with all buffers) was run with the same testbench
+and the same scenario as the RTL, on the cell models from the PDK:
 
-    # внутри образа iic-osic-tools, в папке с tb_t1.v, script.hex, script_len.vh и tt_um_i1sme_t1.nl.v
-    bash run_gl.sh            # sim/run_gl.sh, Verilator 5.054, около 8 минут
+    # inside the iic-osic-tools image, in a folder with tb_t1.v, script.hex, script_len.vh and tt_um_i1sme_t1.nl.v
+    bash run_gl.sh            # sim/run_gl.sh, Verilator 5.054, about 8 minutes
 
-Итог на схеме последнего прогона: все проверки пройдены, 210 476 операций SPI, 1364 запуска.
+Result on the netlist of the last run: all checks passed, 210 476 SPI operations, 1364 starts.
 
-Это проверка логики без задержек: она показывает, что синтез и разводка не изменили поведение.
-Времена проверяет статический анализ выше.
+This is a check of the logic without delays: it shows that synthesis and routing did not change the behaviour.
+Timing is checked by the static analysis above.
 
-## Что остаётся открытым
+## What remains open
 
-- Выше мягкой цели LibreLane 0,75 нс в худшем углу остаётся 240 выводов (до 1,40 нс), в типичных условиях 17 (до 0,85 нс). Все в пределах таблиц библиотеки.
-- Симуляции на вентилях с задержками (SDF) нет.
-- Проверка KLayout DRC в шаблоне Tiny Tapeout отключена, её делает precheck при подаче.
-- Длинный случайный сценарий (200 000 шагов) на вентилях не запускался, только на RTL.
-- Мощность это оценка OpenSTA без записи реальной активности сигналов.
-- Имя верхнего модуля при подаче должно включать имя пользователя GitHub; после переименования прогон повторить.
+- 240 pins remain above the LibreLane soft target of 0.75 ns in the worst corner (up to 1.40 ns), 17 in typical conditions (up to 0.85 ns). All are within the library tables.
+- There is no gate-level simulation with delays (SDF).
+- The KLayout DRC check is disabled in the Tiny Tapeout template; precheck does it at submission.
+- The long random scenario (200 000 steps) was not run on gates, only on RTL.
+- Power is an OpenSTA estimate without recorded signal activity.
+- The top module name must include the GitHub user name at submission; repeat the run after the rename.
 
-## Пологие фронты сигналов
+## Slow signal edges
 
-Фронт это время, за которое сигнал переходит из 0 в 1 или обратно. Цель LibreLane 0,75 нс. Таблицы задержек
-в библиотеке ячеек кончаются на 1,5 нс: если фронт положе, задержка считается продолжением таблицы и менее точна.
-Пологий фронт получается, когда слабый вентиль тянет длинный провод или много входов.
+An edge (slew) is the time a signal takes to go from 0 to 1 or back. The LibreLane target is 0.75 ns. The delay tables
+in the cell library end at 1.5 ns: if an edge is slower, the delay is an extrapolation of the table and less accurate.
+A slow edge appears when a weak gate drives a long wire or many inputs.
 
-Счёт ниже в худшем углу (медленный кремний, 100 °C, 1,60 В, наибольшие паразитные ёмкости), по выводам ячеек.
+The counts below are for the worst corner (slow silicon, 100 C, 1.60 V, largest wire parasitics), per cell pin.
 
-| Прогон | Выше 0,75 нс | Выше 1,5 нс | Худший фронт | Нарушений по ёмкости | Запас по установке |
+| Run | Above 0.75 ns | Above 1.5 ns | Worst edge | Capacitance violations | Setup slack |
 | --- | --- | --- | --- | --- | --- |
-| Исходный (итог 15.12 утром) | 2980 | 87 | 3,02 нс | 18 | +2,93 нс |
-| 1. Запрет `buf_1`, `clkbuf_1`, исправление после глобальной разводки | 604 | 30 | 2,93 нс | 7 | +0,91 нс |
-| 2. То же без последнего прохода оптимизации времён | 653 | 67 | | 13 | +1,15 нс |
-| 3. Первый с запасом исправления 60% | 408 | 7 | 1,63 нс | 0 | −3,80 нс, не сходится |
-| 4. Первый с запретом слабых многовходовых вентилей | 457 | 34 | 2,21 нс | 10 | −3,66 нс, не сходится |
+| Original (result of 15 Dec, morning) | 2980 | 87 | 3.02 ns | 18 | +2.93 ns |
+| 1. `buf_1`, `clkbuf_1` forbidden, repair after global routing | 604 | 30 | 2.93 ns | 7 | +0.91 ns |
+| 2. Same without the last timing optimisation pass | 653 | 67 | | 13 | +1.15 ns |
+| 3. Run 1 with a 60% repair margin | 408 | 7 | 1.63 ns | 0 | -3.80 ns, not met |
+| 4. Run 1 with weak multi-input gates forbidden | 457 | 34 | 2.21 ns | 10 | -3.66 ns, not met |
 
-В типичных условиях в прогоне 1 выше 0,75 нс 47 выводов, выше 1,5 нс 2, худший 1,70 нс.
+In typical conditions run 1 has 47 pins above 0.75 ns, 2 above 1.5 ns, worst 1.70 ns.
 
-Причина исходных нарушений: три четверти давали буферы `buf_1`, которые оптимизатор сам вставлял в длинные провода.
-После их запрета остались 8 слабых вентилей (`nor4_1`, `a2111oi_0`, `a222oi_1`), каждый тянет один далёкий буфер:
-при исправлении длина провода оценивалась, а после разводки вышла больше.
+Cause of the original violations: three quarters came from `buf_1` buffers that the optimiser itself inserted into long wires.
+After they were forbidden, 8 weak gates remained (`nor4_1`, `a2111oi_0`, `a222oi_1`), each driving one distant buffer:
+the wire length was estimated during repair and came out longer after routing.
 
-Настройками до конца не убрать: каждый буфер, который выпрямляет фронт, добавляет задержку, а запаса по времени мало.
-Самые длинные пути (в худшем углу около 30 нс из 32): чтение ячейки через мультиплексор 128 в 1, сравнение, запись
-нового веса обратно во все ячейки (22 нс до шины записи и ещё 7 нс на её раздачу), и чтение с суммированием в прямом проходе.
-Полное решение: разбить эти пути регистрами в RTL, см. следующий раздел.
+Settings alone cannot remove the rest: every buffer that sharpens an edge adds delay, and there is little timing slack.
+The longest paths (about 30 ns out of 32 in the worst corner): reading a cell through the 128:1 multiplexer, comparing, writing
+the new weight back to all cells (22 ns to the write bus and 7 more ns to distribute it), and read plus accumulate in the forward pass.
+The complete solution is to split these paths with registers in the RTL, see the next section.
 
-## Два такта на вес (принято 15.12.2026)
+## Two cycles per weight (accepted 15 Dec 2026)
 
-Этот вариант теперь основной и лежит в `src/`. Каждый вес обрабатывается за два такта: в первом
-ячейка и вход читаются в регистры, во втором идёт сложение (прямой проход) или сравнение и запись (обучение).
-Прямой проход занимает 260 тактов вместо 132 (10,4 мкс), шаг обучения 516 вместо 260 (20,6 мкс).
-Для сравнения: один кадр SPI при 2 МГц длится 12 мкс, загрузка 32 входов около 400 мкс.
+This variant is now the main one and lives in `src/`. Each weight is processed in two cycles: in the first
+the cell and the input are read into registers, in the second comes the addition (forward pass) or the comparison and write (training).
+A forward pass takes 260 cycles instead of 132 (10.4 us), a training step 516 instead of 260 (20.6 us).
+For comparison: one SPI frame at 2 MHz lasts 12 us, loading 32 inputs about 400 us.
 
-| | Один такт на вес (до 15.12.2026) | Два такта на вес (сейчас в `src/`) |
+| | One cycle per weight (before 15 Dec 2026) | Two cycles per weight (now in `src/`) |
 | --- | --- | --- |
-| Выводов с фронтом выше 1,5 нс, худший угол | 30 | 0 |
-| Выводов с фронтом выше 0,75 нс, худший угол | 604 | 240 |
-| Худший фронт, худший угол | 2,93 нс | 1,40 нс |
-| Худший фронт, типичные условия | 1,70 нс | 0,85 нс |
-| Нарушений по ёмкости | 7 | 0 |
-| Запас по установке при цели 32 нс | +0,91 нс | +2,39 нс (с теми же настройками, что слева: +11,3 нс) |
-| Запас по удержанию | +0,12 нс | +0,12 нс |
-| Разводка, DRC, LVS, антенны | чисто | чисто |
-| Площадь ячеек | 70 640 мкм² (47%) | 79 573 мкм² (53%) |
-| Триггеры | 1133 | 1147 |
+| Pins with an edge above 1.5 ns, worst corner | 30 | 0 |
+| Pins with an edge above 0.75 ns, worst corner | 604 | 240 |
+| Worst edge, worst corner | 2.93 ns | 1.40 ns |
+| Worst edge, typical conditions | 1.70 ns | 0.85 ns |
+| Capacitance violations | 7 | 0 |
+| Setup slack at the 32 ns target | +0.91 ns | +2.39 ns (with the same settings as on the left: +11.3 ns) |
+| Hold slack | +0.12 ns | +0.12 ns |
+| Routing, DRC, LVS, antennas | clean | clean |
+| Cell area | 70 640 um2 (47%) | 79 573 um2 (53%) |
+| Flip-flops | 1133 | 1147 |
 
-Настройки: запасы исправления фронтов и ёмкости 60% (`config.json`).
-С RTL в один такт такие запасы ломали время установки, здесь на них есть место. Площадь выросла из-за буферов.
+Settings: 60% repair margins for edges and capacitance (`config.json`).
+With the one-cycle RTL such margins broke setup time; here there is room for them. The area grew because of buffers.
 
-Проверено: основной сценарий (210 476 операций) и длинный случайный (200 000 шагов обучения) сходятся с моделью,
-формальные свойства C1–C10 переписаны под два такта (операция ровно 260 или 516 тактов) и доказаны,
-проверка свойств внесением ошибок 14 из 15. Схема из вентилей после разводки проходит весь основной сценарий.
-Проверка тестов симуляции внесением ошибок описана в `sim/COVERAGE.md`. В Icarus этот RTL не запускался.
+Verified: the main scenario (210 476 operations) and the long random one (200 000 training steps) match the model,
+formal properties C1-C10 were rewritten for two cycles (an operation is exactly 260 or 516 cycles) and proved,
+mutation testing of the properties catches 14 of 15. The gate-level netlist after routing passes the whole main scenario.
+Mutation testing of the simulation tests is described in `sim/COVERAGE.md`. This RTL was not run in Icarus.
 
-## Сборка на GitHub и окончательные настройки (15.12.2026)
+## GitHub build and final settings (15 Dec 2026)
 
-Локальные прогоны шли на LibreLane 3.1.0.dev8, а сборка Tiny Tapeout на GitHub (ttsky27a) использует LibreLane 3.0.17
-с более старым OpenROAD. На нём прежние настройки не собирались: шаг `OpenROAD.RepairDesignPostGPL` останавливался
-на одной цепи на девять минут и падал. Причин две, обе найдены пробными сборками в ветках:
+The local runs used LibreLane 3.1.0.dev8, while the Tiny Tapeout build on GitHub (ttsky27a) uses LibreLane 3.0.17
+with an older OpenROAD. The previous settings did not build there: the `OpenROAD.RepairDesignPostGPL` step stalled
+on one net for nine minutes and failed. There were two causes, both found with trial builds on branches:
 
-1. Без `buf_1` и `clkbuf_1` старый OpenROAD берёт самым слабым буфером ячейку задержки `dlygate4sd3_1`.
-   Исключены семейства `dlygate4sd*` и `dlymetal6s*`. Локально это же подняло запас по установке с +2,39 до +11,3 нс.
-2. Запас 60% по фронтам на шаге после размещения (`DESIGN_REPAIR_MAX_SLEW_PCT`) зацикливает старый OpenROAD.
-   С запасом 40% сборка проходит; без запаса тоже, но фронты хуже. Длина провода и запас по ёмкости ни при чём.
-   После глобальной разводки запас остаётся 60%.
+1. Without `buf_1` and `clkbuf_1` the old OpenROAD takes the delay cell `dlygate4sd3_1` as its weakest buffer.
+   The `dlygate4sd*` and `dlymetal6s*` families are now excluded. Locally the same change raised setup slack from +2.39 to +11.3 ns.
+2. A 60% edge margin in the post-placement step (`DESIGN_REPAIR_MAX_SLEW_PCT`) makes the old OpenROAD loop.
+   With a 40% margin the build passes; without a margin too, but the edges are worse. Wire length and the capacitance margin are not involved.
+   After global routing the margin stays at 60%.
 
-| Запас после размещения | 60% (раньше) | 40% (сейчас) | по умолчанию 20% |
+| Margin after placement | 60% (before) | 40% (now) | default 20% |
 | --- | --- | --- | --- |
-| Сборка на GitHub (LibreLane 3.0.17) | падает | проходит | проходит |
-| Худший фронт, худший угол | 1,40 нс | 1,36 нс | 1,54 нс |
-| Выводов с фронтом выше 1,5 нс | 0 | 0 | 8 |
-| Выводов с фронтом выше 0,75 нс, худший угол | 240 | 449 | 653 |
-| Худший фронт, типичные условия | 0,85 нс | 0,81 нс | |
-| Нарушений по ёмкости | 0 | 0 | 2 |
-| Запас по установке при 32 нс | +2,39 нс | +17,6 нс | +14,4 нс |
-| Запас по удержанию | +0,12 нс | +0,055 нс | +0,059 нс |
-| Площадь ячеек | 79 573 мкм² (53%) | 67 976 мкм² (46%) | 67 267 мкм² (45%) |
+| GitHub build (LibreLane 3.0.17) | fails | passes | passes |
+| Worst edge, worst corner | 1.40 ns | 1.36 ns | 1.54 ns |
+| Pins with an edge above 1.5 ns | 0 | 0 | 8 |
+| Pins with an edge above 0.75 ns, worst corner | 240 | 449 | 653 |
+| Worst edge, typical conditions | 0.85 ns | 0.81 ns | |
+| Capacitance violations | 0 | 0 | 2 |
+| Setup slack at 32 ns | +2.39 ns | +17.6 ns | +14.4 ns |
+| Hold slack | +0.12 ns | +0.055 ns | +0.059 ns |
+| Cell area | 79 573 um2 (53%) | 67 976 um2 (46%) | 67 267 um2 (45%) |
 
-Числа в таблице из локальных прогонов (LibreLane 3.1.0.dev8); файлы в `results/` от варианта 40%.
-На GitHub с вариантом 40% прошли сборка GDS (нет нарушений установки, удержания и ёмкости; предупреждение о фронтах
-выше 0,75 нс только в медленных углах), precheck Tiny Tapeout и тест cocotb на схеме из вентилей. Точные числа сборки
-GitHub смотреть в сводке запуска `gds`; они могут отличаться от локальных из-за другой версии OpenROAD.
-Запас по удержанию стал меньше (0,055 нс): перед подачей стоит посмотреть его в сводке GitHub.
-Задание `viewer` падает, пока в настройках репозитория не включён GitHub Pages (Source: GitHub Actions).
+The numbers in the table are from local runs (LibreLane 3.1.0.dev8); the files in `results/` are from the 40% variant.
+On GitHub the 40% variant passed the GDS build (no setup, hold or capacitance violations; a warning about edges
+above 0.75 ns in the slow corners only), the Tiny Tapeout precheck and the cocotb test on the gate-level netlist. The exact numbers of the
+GitHub build may differ from the local ones because of the different OpenROAD version; they are in the `GDS_logs` artifact of the `gds` run
+(`runs/wokwi/final/metrics.csv`). Hold slack became smaller locally (0.055 ns): check it there before submission.
+The `viewer` job needs GitHub Pages enabled (Source: GitHub Actions).

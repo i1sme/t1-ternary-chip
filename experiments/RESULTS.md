@@ -1,57 +1,58 @@
-# Этап 4: сравнение способов обучения (14.12.2026)
+# Stage 4: comparison of training methods (14 Dec 2026)
 
-Задача: четыре цифры на картинке 8 на 4 пикселя (`dataset.py`), 2000 примеров для обучения, 4000 для проверки, 5 проходов по набору.
-Два уровня помех: сильные (12% перевёрнутых пикселей, шум 45) и слабые (5%, шум 30).
+Русская версия: [RESULTS.ru.md](RESULTS.ru.md).
 
-## Быстрая разведка (`explore.py`, numpy, 6 запусков, лучшие настройки для каждой строки)
+Task: four digits on a picture of 8 by 4 pixels (`dataset.py`), 2000 samples for training, 4000 for testing, 5 passes over the set.
+Two distortion levels: strong (12% flipped pixels, noise 45) and weak (5%, noise 30).
 
-| Способ | Бит на вес | Сильные помехи | Слабые помехи |
+## Quick exploration (`explore.py`, numpy, 6 runs, best settings for every row)
+
+| Method | Bits per weight | Strong distortion | Weak distortion |
 | --- | --- | --- | --- |
-| Обычные многобитные веса | без ограничения | 96,0% | 99,7% |
-| Режим A | 8 | 95,0% | 99,9% |
-| Режим A | 6 | 94,7% | 99,9% |
-| Режим A | 5 | 93,9% | 99,8% |
-| Режим A | 4 | 90,2% | 99,8% |
-| Режим A | 3 | 83,6% | 99,1% |
-| Режим A | 2 | 67,5% | 92,2% |
-| Режим B | 2 (один трит) | 69,5% | 95,6% |
-| Режим B, шаг пропорционален входу | 2 (один трит) | 75,7% | 96,4% |
+| Ordinary multi-bit weights | unlimited | 96.0% | 99.7% |
+| Mode A | 8 | 95.0% | 99.9% |
+| Mode A | 6 | 94.7% | 99.9% |
+| Mode A | 5 | 93.9% | 99.8% |
+| Mode A | 4 | 90.2% | 99.8% |
+| Mode A | 3 | 83.6% | 99.1% |
+| Mode A | 2 | 67.5% | 92.2% |
+| Mode B | 2 (one trit) | 69.5% | 95.6% |
+| Mode B, step proportional to the input | 2 (one trit) | 75.7% | 96.4% |
 
-Для справки: готовые идеальные троичные веса (знак эталонного рисунка) дают 97,0% на сильных помехах.
-То есть троичных весов для задачи достаточно, потери возникают именно при обучении.
+For reference: ready-made ideal ternary weights (the sign of the reference drawing) give 97.0% under strong distortion.
+So ternary weights are enough for the task; the losses appear in training.
 
-## Подтверждение на точной модели чипа (`run_reference.py`, настоящий LFSR, 4 запуска)
+## Confirmation on the exact chip model (`run_reference.py`, real LFSR, 4 runs)
 
-| Способ | Настройки | Сильные помехи | Слабые помехи |
+| Method | Settings | Strong distortion | Weak distortion |
 | --- | --- | --- | --- |
-| Режим A, 5 бит | T=7, M=128 | 93,4% (91,7–94,6) | 99,5% (98,5–99,9) |
-| Режим B | k=6, M=16 | 72,4% (69,8–76,2) | 94,6% (91,3–98,0) |
-| Режим B, шаг пропорционален входу | k=6, M=16 | 73,8% (69,7–79,0) | 94,0% (89,3–97,0) |
+| Mode A, 5 bits | T=7, M=128 | 93.4% (91.7-94.6) | 99.5% (98.5-99.9) |
+| Mode B | k=6, M=16 | 72.4% (69.8-76.2) | 94.6% (91.3-98.0) |
+| Mode B, step proportional to the input | k=6, M=16 | 73.8% (69.7-79.0) | 94.0% (89.3-97.0) |
 
-## Выводы
+## Conclusions
 
-1. Режим A с 5 битами теряет 2–3 процентных пункта относительно обычных весов на сильных помехах и ничего на слабых.
-2. Режим B работает, но на сильных помехах теряет около 20 пунктов и даёт большой разброс между запусками.
-   Причина: у трита нет памяти, поэтому он не усредняет шумные примеры, а блуждает между значениями.
-3. Вариант «шаг пропорционален входу» на точной модели прироста не подтвердил. В чип он не идёт.
-4. Запас M в 8 битах оказался мал: лучшие значения около 512. В модели сравнение идёт с 4 × M.
-5. Точность плавно растёт с числом бит скрытого веса: 2, 3, 4, 5 бит дают 68, 84, 90, 94%.
+1. Mode A with 5 bits loses 2-3 percentage points against ordinary weights under strong distortion and nothing under weak.
+2. Mode B works, but under strong distortion it loses about 20 points and varies a lot between runs.
+   The reason: a trit has no memory, so it does not average noisy samples but wanders between values.
+3. The "step proportional to the input" variant showed no gain on the exact model. It does not go into the chip.
+4. An 8-bit margin M turned out too small: the best values are around 512. In the model the comparison is with 4 x M.
+5. Accuracy grows smoothly with the number of latent weight bits: 2, 3, 4, 5 bits give 68, 84, 90, 94%.
 
-Ограничения: одна задача, один слой, 4 или 6 запусков на строку, настройки подбирались на проверочном наборе.
-Числа показывают порядок величин, а не точные значения.
+Limitations: one task, one layer, 4 or 6 runs per row, settings were tuned on the test set.
+The numbers show the order of magnitude, not exact values.
 
-## Дополнение: скрытый вес как счётчик из тритов (`trit_counter.py`, 14.12.2026, 8 запусков)
+## Addendum: latent weight as a counter of trits (`trit_counter.py`, 14 Dec 2026, 8 runs)
 
-Счётчик из n тритов: границы ±(3^n−1)/2, рабочий вес = старший трит (порог 1, 2, 5, 14).
+A counter of n trits: limits +-(3^n-1)/2, working weight = the top trit (threshold 1, 2, 5, 14).
 
-| Скрытый вес | Состояний | Сильные помехи | Слабые помехи |
+| Latent weight | States | Strong distortion | Weak distortion |
 | --- | --- | --- | --- |
-| 1 трит, без случайности | 3 | 59,8% | 77,0% |
-| 2 трита (±4, T=2) | 9 | 83,9% | 98,9% |
-| 3 трита (±13, T=5) | 27 | 92,7% | 99,8% |
-| 4 трита (±40, T=14) | 81 | 94,7% | 99,9% |
+| 1 trit, no randomness | 3 | 59.8% | 77.0% |
+| 2 trits (+-4, T=2) | 9 | 83.9% | 98.9% |
+| 3 trits (+-13, T=5) | 27 | 92.7% | 99.8% |
+| 4 trits (+-40, T=14) | 81 | 94.7% | 99.9% |
 
-Двоичные границы в том же прогоне: 2/3/4/5 бит → 67,8 / 83,5 / 90,3 / 93,5%.
-Вывод: точность определяется числом состояний, а не основанием системы счисления.
-Порог по старшему триту уступает подобранному не более 1,5 пункта.
-Обзор литературы и выводы: https://claude.ai/artifact/D4pRkJppmzdzkANeqwiH9j
+Binary limits in the same run: 2/3/4/5 bits -> 67.8 / 83.5 / 90.3 / 93.5%.
+Conclusion: accuracy is determined by the number of states, not by the radix.
+The top-trit threshold is within 1.5 points of a tuned one.

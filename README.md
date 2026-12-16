@@ -128,7 +128,8 @@ cd formal && yowasp-sby -f t1_core.sby && yowasp-sby -f t1_spi.sby prove
 ```
 
 Comments in the Verilog, Python and shell sources are in English followed by the Russian original. The reports in
-`sim/`, `formal/`, `experiments/` and `physical/` and the messages printed by the scripts are in Russian.
+`sim/`, `formal/`, `experiments/` and `physical/` are in English, with the Russian originals next to them as `*.ru.md`.
+The messages printed by the scripts and the testbench are in Russian.
 
 ## License
 
