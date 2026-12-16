@@ -4,10 +4,8 @@
 The stock KLayout render shows all metal layers at once, and the top power
 straps hide everything. This picture shows only the standard cells: each
 flip-flop is coloured by the RTL register it belongs to (found from the net on
-its Q pin), combinational logic and buffers are grey, and cells without logic
-(filler, decoupling, taps, antenna diodes) are very light. Each register group
-is outlined: the outline is the convex hull of the 85% of its flip-flops that
-lie closest to the group's centre.
+its Q pin), combinational logic and buffers are grey. Fill, tap, decap and
+antenna cells are not drawn.
 
 Usage:
   python3 render_layout.py <final.def> <final.nl.v> <sky130_fd_sc_hd tt liberty> <out.png>
@@ -22,20 +20,18 @@ from PIL import Image, ImageDraw, ImageFont
 ROW_H = 2.72          # sky130_fd_sc_hd row height, micrometres
 SCALE = 3.0           # pixels per micrometre
 MARGIN = 20
-LEGEND_H = 124
+LEGEND_H = 92
 
 GROUPS = [  # name, colour, legend text
     ("w",    (38, 110, 200),  "weight memory W: 128 cells x 5 bits"),
     ("x",    (240, 140, 30),  "input memory X: 32 x 8 bits"),
     ("data", (40, 160, 90),   "sums Y, biases B, accumulator"),
     ("ctrl", (200, 50, 70),   "control, registers, LFSR, SPI"),
-    ("comb", (176, 178, 186), "combinational logic"),
-    ("buf",  (214, 216, 222), "buffers, clock tree, hold fixes"),
-    ("fill", (238, 239, 243), "filler, decoupling and tap cells (no logic)"),
+    ("comb", (150, 150, 158), "combinational logic"),
+    ("buf",  (212, 212, 218), "buffers, clock tree, hold fixes"),
 ]
-REGION_LABEL = {"w": "Weight memory W", "x": "Input memory X", "data": "Sums and adder", "ctrl": "Control and SPI"}
 COLOUR = {g[0]: g[1] for g in GROUPS}
-FILL = ("__fill", "__decap", "__tapvpwrvgnd", "__diode", "__conb")
+SKIP = ("__fill", "__decap", "__tapvpwrvgnd", "__diode", "__conb")
 
 
 def cell_widths(lib):
@@ -71,18 +67,6 @@ def flop_groups(netlist):
     return out
 
 
-def convex_hull(pts):
-    pts = sorted(set(pts))
-    def half(seq):
-        h = []
-        for p in seq:
-            while len(h) >= 2 and (h[-1][0] - h[-2][0]) * (p[1] - h[-2][1]) - (h[-1][1] - h[-2][1]) * (p[0] - h[-2][0]) <= 0:
-                h.pop()
-            h.append(p)
-        return h[:-1]
-    return half(pts) + half(reversed(pts))
-
-
 def main(def_path, nl_path, lib_path, out_path):
     widths = cell_widths(lib_path)
     flops = flop_groups(nl_path)
@@ -99,15 +83,12 @@ def main(def_path, nl_path, lib_path, out_path):
                 fill=(255, 255, 255), outline=(60, 60, 70), width=2)
 
     counts = {g[0]: 0 for g in GROUPS}
-    points = {g: [] for g in REGION_LABEL}
     comps = re.search(r"\nCOMPONENTS .*?\nEND COMPONENTS", text, re.S).group(0)
     for m in re.finditer(r"- (\S+) (\S+)[^;]*?(?:PLACED|FIXED) \( (-?\d+) (-?\d+) \)", comps):
         inst, cell, x, y = m.group(1).replace("\\", ""), m.group(2), int(m.group(3)) / dbu, int(m.group(4)) / dbu
-        if cell not in widths:
+        if any(s in cell for s in SKIP) or cell not in widths:
             continue
-        if any(s in cell for s in FILL):
-            g = "fill"
-        elif inst in flops:
+        if inst in flops:
             g = flops[inst]
         elif re.search(r"__(clk)?buf_|__clkinv|__dlygate|__clkdlybuf", cell):
             g = "buf"
@@ -119,28 +100,13 @@ def main(def_path, nl_path, lib_path, out_path):
         x1 = x0 + widths[cell] * SCALE - 1
         y0 = y1 - ROW_H * SCALE + 1
         d.rectangle([x0, y0, x1, y1], fill=COLOUR[g])
-        if g in REGION_LABEL:
-            points[g].append(((x0 + x1) / 2, (y0 + y1) / 2))
 
     try:
         font = ImageFont.load_default(size=17)
-        big = ImageFont.load_default(size=30)
     except TypeError:
-        font = big = ImageFont.load_default()
-    for g, pts in points.items():
-        cx = sum(p[0] for p in pts) / len(pts)
-        cy = sum(p[1] for p in pts) / len(pts)
-        near = sorted(pts, key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)[: max(3, int(len(pts) * 0.85))]
-        hull = convex_hull(near)
-        dark = tuple(int(c * 0.6) for c in COLOUR[g])
-        d.line(hull + [hull[0]], fill=dark, width=4, joint="curve")
-        hx = sum(p[0] for p in hull) / len(hull)
-        hy = sum(p[1] for p in hull) / len(hull)
-        box = d.textbbox((hx, hy), REGION_LABEL[g], font=big, anchor="mm")
-        d.rectangle([box[0] - 10, box[1] - 7, box[2] + 10, box[3] + 7], fill=(255, 255, 255), outline=dark, width=3)
-        d.text((hx, hy), REGION_LABEL[g], fill=dark, font=big, anchor="mm")
+        font = ImageFont.load_default()
     y_leg = MARGIN + die_h * SCALE + 16
-    col_w = (W - 2 * MARGIN) // 3  # three legend columns
+    col_w = (W - 2 * MARGIN) // 3
     for k, (g, colour, label) in enumerate(GROUPS):
         cx = MARGIN + (k % 3) * col_w
         cy = y_leg + (k // 3) * 32
