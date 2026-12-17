@@ -9,7 +9,11 @@
 # Запуск: bash harden.sh [папка сборки, по умолчанию /tmp/t1_harden]. Итоги и пояснения в PHYSICAL.md
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"; B="${1:-/tmp/t1_harden}"
-rm -rf "$B"; mkdir -p "$B/src" "$B/def"
+# A build always owns a fresh directory. Never remove or chmod an existing tree.
+mkdir -p -- "$(dirname -- "$B")"
+mkdir -- "$B" || { echo "Choose a new build directory: $B" >&2; exit 1; }
+B="$(cd -- "$B" && pwd -P)"
+mkdir "$B/src" "$B/def"
 cp "$HERE"/../src/*.v "$B/src/"; cp "$HERE"/def/*.def "$B/def/"; cp "$HERE"/config_local.json "$B/config.json"
 chmod -R a+rwX "$B"
 docker run --rm -e PDK=sky130A -e STD_CELL_LIBRARY=sky130_fd_sc_hd -v "$B":/work -w /work --entrypoint /bin/bash hpretl/iic-osic-tools:latest -lc \

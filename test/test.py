@@ -86,12 +86,15 @@ class Host:
     async def run(self, ctrl):
         """Start an operation, wait for BUSY to fall and return its length in clock cycles."""
         await self.write(CTRL, ctrl)
-        cycles = 0
         for _ in range(8):                      # BUSY rises two or three cycles after the last SPI bit
             if self.busy():
                 break
             await RisingEdge(self.dut.clk)
-        # the frame tail (750 ns) already ran with BUSY high: count from here and add it back
+        assert self.busy(), "BUSY never rose"
+        return await self.wait_idle()
+
+    async def wait_idle(self):
+        cycles = 0
         while self.busy():
             await RisingEdge(self.dut.clk)
             cycles += 1
@@ -213,16 +216,19 @@ async def test_operation_timing_and_busy_rules(dut):
         counter = {"n": 0, "stop": False}
 
         async def count():
-            while not counter["stop"]:
+            for _ in range(3000):
+                if counter["stop"]:
+                    return
                 await RisingEdge(dut.clk)
                 if h.busy():
                     counter["n"] += 1
+            raise AssertionError("BUSY measurement timed out")
+
         task = cocotb.start_soon(count())
         await h.run(ctrl)
         await ClockCycles(dut.clk, 3)
         counter["stop"] = True
-        await RisingEdge(dut.clk)
-        task.cancel()
+        await task
         return counter["n"]
 
     assert await measure(0b001) == INFER_CYCLES
@@ -239,16 +245,14 @@ async def test_operation_timing_and_busy_rules(dut):
             assert got & 1 == 1, "STATUS must show BUSY"
         else:
             assert got == expect, f"memory read during an operation returned 0x{got:02x}"
-        while h.busy():
-            await RisingEdge(dut.clk)
+        await h.wait_idle()
     # A write that lands while BUSY (12.75 us into the step) must be dropped.
     await h.write(SCRATCH, 0x11)
     await h._frame(0x80, CTRL, 0b010)
     h.model.write(CTRL, 0b010)
     await h._frame(0x80, SCRATCH, 0xEE)
     assert h.busy(), "the step should still be running"
-    while h.busy():
-        await RisingEdge(dut.clk)
+    await h.wait_idle()
     await h.check(SCRATCH, "write during BUSY")
     await h.check_state()
 

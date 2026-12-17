@@ -31,6 +31,10 @@ class TTBoardIO:
         self.tt.mode = RPMode.ASIC_RP_CONTROL
         if project:
             getattr(self.tt.shuttle, project).enable()
+        if self.tt.mode != RPMode.ASIC_RP_CONTROL:
+            self.tt.mode = RPMode.ASIC_RP_CONTROL
+            if self.tt.mode != RPMode.ASIC_RP_CONTROL:
+                raise RuntimeError("Cannot restore ASIC_RP_CONTROL after project enable")
         self.tt.clock_project_PWM(clock_hz)
 
     def set_ui(self, value):
@@ -77,11 +81,13 @@ class Agent:
     def __init__(self, io, busy_polls=2000):
         self.io = io
         self.busy_polls = busy_polls
+        self.busy_seen = 0
         self.io.set_ui(CS_N)
 
     def reset(self):
         self.io.set_ui(CS_N)
         self.io.reset()
+        self.busy_seen = 0
 
     def frame(self, cmd, addr, data):
         """One 3-byte SPI frame. Returns the byte clocked out of MISO during the third byte.
@@ -102,9 +108,11 @@ class Agent:
 
     def wait_idle(self):
         """Waits until BUSY is low. Returns False on timeout. / Ждёт спада BUSY. При превышении времени возвращает False."""
-        for _ in range(self.busy_polls):
+        for poll in range(self.busy_polls):
             if not self.io.get_uo() & BUSY:
                 return True
+            if poll == 0:  # Count operations, not samples.
+                self.busy_seen += 1
         return False
 
     def frames(self, buf):
@@ -116,6 +124,6 @@ class Agent:
         for n in range(len(out)):
             cmd, addr, data = buf[3 * n], buf[3 * n + 1], buf[3 * n + 2]
             out[n] = self.frame(cmd, addr, data)
-            if cmd == 0x80 and addr == CTRL and not self.wait_idle():
+            if cmd == 0x80 and addr == CTRL and data & 3 and not self.wait_idle():
                 raise RuntimeError("BUSY did not fall after frame %d" % n)
         return bytes(out)

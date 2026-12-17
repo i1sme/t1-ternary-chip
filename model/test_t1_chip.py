@@ -4,11 +4,13 @@ from t1_model import N_IN, N_OUT
 
 
 def test_lfsr_has_full_period():
-    s, n = LFSR_RESET, 0
-    while True:
-        s = lfsr_step(s); n += 1
-        if s == LFSR_RESET: break
-    assert n == 65535
+    s = LFSR_RESET
+    for n in range(1, 65536):
+        s = lfsr_step(s)
+        if s == LFSR_RESET:
+            assert n == 65535
+            return
+    raise AssertionError("LFSR did not return to its seed within 65535 steps")
 
 
 def test_advance16_equals_16_steps():

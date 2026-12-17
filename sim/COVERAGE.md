@@ -1,23 +1,26 @@
-# RTL versus model, stages 5, 6 and 8 (updated 15 Dec 2026)
+# RTL versus model, stages 5, 6 and 8 (updated 17 Dec 2026)
 
 Русская версия: [COVERAGE.ru.md](COVERAGE.ru.md).
 
 RTL: `src/t1_core.v` with training (modes A and B, LFSR, WLIM limits). Reference: `model/t1_chip.py`.
 At stage 8 the memory in the RTL was reworked (shared read multiplexer, reset as a write of zero), and each weight is processed in two cycles
-(forward pass 260 cycles, training step 516), so everything below was re-run on 15 Dec 2026 on this RTL.
+(forward pass 260 cycles, training step 516), so everything below was re-run on 17 Dec 2026 on this RTL.
 The check of the final gate-level netlist is described in `physical/PHYSICAL.md`.
 
 ## What was run
 
-| Run | Size | Icarus Verilog 12.0 | Verilator 5.020 |
+| Run | Size | Icarus Verilog 13.0 | Verilator 5.054 |
 | --- | --- | --- | --- |
-| Main scenario `gen_script.py` | 210 476 SPI operations, 1364 starts (forward pass and training) | not run on the new RTL (passed before the memory rework, 25 minutes) | passes, about 2.5 minutes |
-| Long random `gen_long.py` | 1 708 785 operations, 100 000 training steps in mode A and 100 000 in mode B | not run (estimate: several hours) | passes, about 10 minutes |
+| Main scenario `gen_script.py` | 210 653 script operations, 1365 starts (forward pass and training) | passes, exit 0, about 28 min | passes, exit 0 |
+| Long random `gen_long.py` | 1 708 785 operations, 100 000 training steps in mode A and 100 000 in mode B | not run (estimate: several hours) | passes, exit 0 |
+
+In both simulators the full scenario with a deliberately wrong expected ID (`0x00` instead of `0xA1`)
+reported one error and exited with code 1. Verilator wrote `coverage.dat` on success.
 
 Main scenario: reset, all registers and the whole memory with direct and inverted patterns, non-existent addresses,
 truncated SPI frames, frames with extra SCK cycles, directed checks of the forward pass and the training step (margin boundary at exactly 4*M,
 saturation at every WLIM limit, weights beyond the limits, bias saturation, every k, code 10, zero LFSR,
-reads of memory and STATUS during a training step),
+memory reads during training, a BUSY-only STATUS check before the final result is ready and a full comparison after completion),
 300 random forward passes, 300 random training steps, three chains of 160 steps on the real dataset.
 
 The long scenario covers criterion 3 of the specification (at least 100 000 random steps in each mode).
@@ -25,13 +28,13 @@ Caveat: it was passed in Verilator only.
 
 ## Coverage (Verilator, main scenario)
 
-- lines: all executed;
-- toggles: the only bits that do not toggle are constant by design: `uo_out[7:6]`, `uio_out`, `uio_oe`
-  (reserved pins), the top bits of `thr_s` and `lim_hi` (zero extension), the top bit of `k_mask` (k is at most 7).
+Verilator 5.054 recorded 38/38 line points, 112/112 branches, 499/501 expression points and 1667/1730 toggles
+in the three RTL files, excluding the testbench. The two uncovered expression points belong to `_unused`.
+The reserved outputs, padding bits of `thr_s`, `lim_hi` and `m4`, and the top bit of `k_mask` are constant. The testbench holds `ena` high.
 
 ## Mutation testing of the tests (`mutants.py`)
 
-One bug is injected into `t1_core.v`, and the main scenario must catch it. Run of 15 Dec 2026 on the stage 8 RTL with two cycles per weight.
+One bug is injected into `t1_core.v`, and the main scenario must catch it. Run of 17 Dec 2026 on the stage 8 RTL with two cycles per weight.
 The SPI bug found formally at stage 6 (the bit counter did not stop) is also caught by the new scenario check.
 
 | No. | Bug | Outcome |
@@ -52,12 +55,12 @@ The SPI bug found formally at stage 6 (the bit counter did not stop) is also cau
 | 14 | `bus_rdata = busy ? 8'h00 : x_i_mux; -> bus_rdata = x_i_mux;` | caught (3 errors) |
 | 15 | `wire [4:0] w_din = rst_n ? w_data : 5'd0; -> wire [4:0] w_din = w_data;` | not caught (all checks passed) |
 | 16 | `wire [7:0] x_din = rst_n ? bus_wdata : 8'd0; -> wire [7:0] x_din = bus_wdata;` | not caught (all checks passed) |
-| 17 | `x_raddr = busy ? i : bus_addr[4:0]; -> x_raddr = upd ? i : bus_addr[4:0];` | caught (15312 errors) |
+| 17 | `x_raddr = busy ? i : bus_addr[4:0]; -> x_raddr = upd ? i : bus_addr[4:0];` | caught (15310 errors) |
 | 18 | `always @(posedge clk) if (busy && !ph) begin cell_q <= cell_w; x_q <= x_i_mux; end -> always @(posedge clk) if (busy) begin cell_q <= cell_w; x_q <= x_i_mux; end` | not caught (all checks passed) |
 | 19 | `wire upd_w_we = upd && ph && -> wire upd_w_we = upd &&` | caught (8088 errors) |
 | 20 | `end else if (upd && ph) begin lfsr -> end else if (upd) begin lfsr` | caught (4784 errors) |
 
-16 of 20 caught. The four that were not:
+16 of 20 caught. Build errors, unexpected exits and misses outside the four exceptions below give a nonzero exit code.
 
 - Bug 10 (the bias is updated on weight 30 instead of 31) does not change the behaviour of the chip: the neuron error does not depend
   on the bias within the walk, so the result of the step is the same. This is an equivalent mutant, not a hole in the tests.
@@ -73,9 +76,6 @@ The SPI bug found formally at stage 6 (the bit counter did not stop) is also cau
 - Simulation does not check a bus write during an operation (a write frame at SPI 2 MHz is longer than the operation).
   Closed formally: properties C5, C8, C9 in `formal/README.md`. Reads during a training step are checked by the scenario (section 10.9).
 - A reset in the middle of an operation and a one-cycle reset are not checked by the scenario. Closed formally: property C10.
-- The main scenario on the new RTL was passed in Verilator only (RTL and gates), not repeated in Icarus.
-- Verilator 5.020 does not measure condition coverage inside expressions. There is line coverage (including if and case branches)
-  and toggle coverage.
 - Gate-level simulation runs without delays (it checks the logic of the netlist after routing). Timing is checked by static analysis, `physical/PHYSICAL.md`.
 
 ## How to reproduce

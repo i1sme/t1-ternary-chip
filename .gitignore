@@ -21,3 +21,4 @@ __pycache__/
 *.pyc
 formal/t1_core/
 formal/t1_spi*/
+.venv/

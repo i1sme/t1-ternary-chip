@@ -38,6 +38,16 @@ N_IN, N_CELLS = 32, 128
 STATE = list(range(0x00, 0x17)) + list(range(X_BASE, X_BASE + N_IN)) + list(range(W_BASE, W_BASE + N_CELLS))
 
 
+class LinkError(Exception):
+    pass
+
+
+def checked_reply(reply, expected, source):
+    if len(reply) != expected:
+        raise LinkError(f"{source}: expected {expected} reply bytes, got {len(reply)}")
+    return reply
+
+
 class Mismatch(Exception):
     pass
 
@@ -62,7 +72,10 @@ class ModelLink:
                 out.append(0)
             else:
                 out.append(self.chip.read(addr))
-        return out
+        return checked_reply(out, len(frames), "ModelLink")
+
+    def busy_seen(self):
+        return None  # No BUSY pin on the model.
 
     def close(self):
         pass
@@ -78,7 +91,11 @@ class AgentLink:
         self.agent.reset()
 
     def frames(self, frames):
-        return list(self.agent.frames(bytes(b for f in frames for b in f)))
+        reply = self.agent.frames(bytes(b for f in frames for b in f))
+        return list(checked_reply(reply, len(frames), "AgentLink"))
+
+    def busy_seen(self):
+        return self.agent.busy_seen
 
     def close(self):
         pass
@@ -93,10 +110,29 @@ class MpLink:
     def __init__(self, port, io_expr):
         from mpremote.transport_serial import SerialTransport
         self.t = SerialTransport(port, baudrate=115200)
-        self.t.enter_raw_repl(soft_reset=False)
-        with open(os.path.join(HERE, "t1_agent.py"), encoding="utf8") as f:
-            self.t.exec(f.read())
-        self.t.exec("A = Agent(%s)" % io_expr)
+        self.init_stdout = ""
+        entered = False
+        try:
+            self.t.enter_raw_repl(soft_reset=False)
+            entered = True
+            with open(os.path.join(HERE, "t1_agent.py"), encoding="utf8") as f:
+                self._init_exec(f.read())
+            self._init_exec("A = Agent(%s)" % io_expr)
+        except BaseException:
+            if entered:
+                self.close()
+            else:
+                self.t.close()
+            raise
+
+    def _init_exec(self, code):
+        output = self.t.exec(code).decode("utf8", errors="replace")
+        self.init_stdout += output
+        if output:
+            print(output.rstrip())
+        # ttboard FPGA loader catches OSError and reports it only on stdout.
+        if "error accessing file" in output.lower():
+            raise LinkError("FPGA bitstream load failed: " + output.strip())
 
     def reset(self):
         self.t.exec("A.reset()")
@@ -104,14 +140,24 @@ class MpLink:
     def frames(self, frames):
         out = []
         for n in range(0, len(frames), self.CHUNK):
-            buf = bytes(b for f in frames[n:n + self.CHUNK] for b in f)
+            chunk = frames[n:n + self.CHUNK]
+            buf = bytes(b for f in chunk for b in f)
             reply = self.t.exec("print(A.frames(%r).hex())" % buf)
-            out.extend(bytes.fromhex(reply.decode().strip()))
-        return out
+            try:
+                data = bytes.fromhex(reply.decode().strip())
+            except ValueError as exc:
+                raise LinkError(f"MpLink at frame {n}: invalid hex reply") from exc
+            out.extend(checked_reply(data, len(chunk), f"MpLink at frame {n}"))
+        return checked_reply(out, len(frames), "MpLink")
+
+    def busy_seen(self):
+        return int(self.t.exec("print(A.busy_seen)"))
 
     def close(self):
-        self.t.exit_raw_repl()
-        self.t.close()
+        try:
+            self.t.exit_raw_repl()
+        finally:
+            self.t.close()
 
 
 # ---------------------------------------------------------------- host / хост
@@ -131,6 +177,16 @@ class T1Host:
         self.flush()
         self.link.reset()
         self.model.reset()
+        self.frames_sent = self.checked = 0
+
+    def report_busy(self, log):
+        seen = self.link.busy_seen()
+        if seen is None:
+            log("BUSY: unavailable on model link")
+            return
+        log("BUSY high after %d starts" % seen)
+        if not seen:
+            log("WARNING: BUSY never observed high. Check wiring and sampling time.")
 
     def write(self, addr, data):
         data &= 0xFF
@@ -146,6 +202,7 @@ class T1Host:
             return
         q, self.queue = self.queue, []
         rx = self.link.frames([(c, a, d) for c, a, d, _ in q])
+        checked_reply(rx, len(q), "T1Host.flush")
         self.frames_sent += len(q)
         for (cmd, addr, _, want), got in zip(q, rx):
             if want is not None:
@@ -208,6 +265,7 @@ def selftest(host, log=print):
         host.train_step([rng.randrange(-128, 128) for _ in range(N_IN)], rng.randrange(4), mode_b)
         host.check_state()
     log("training step in modes A and B: ok")
+    host.report_busy(log)
     log("selftest passed: %d frames, %d values compared with the model" % (host.frames_sent, host.checked))
 
 
@@ -224,6 +282,8 @@ def train(host, mode="A", steps=200, check_every=50, test_n=100, seed=0, log=pri
     x_tr, y_tr = make(steps, 100 + seed)
     x_te, y_te = make(test_n, 200 + seed)
     host.reset()
+    host.check(ID)
+    host.flush()
     host.write(THR, cfg["thr"])
     host.write(MARGIN, cfg["margin"])
     host.write(KEXP, cfg["k"])
@@ -235,6 +295,7 @@ def train(host, mode="A", steps=200, check_every=50, test_n=100, seed=0, log=pri
             log("step %d: state matches the model" % (n + 1))
     right = sum(host.infer([int(v) for v in x_te[n]], cfg["mode_b"]) == int(y_te[n]) for n in range(test_n))
     host.check_state()
+    host.report_busy(log)
     log("mode %s: %d training steps, accuracy %d/%d, %d frames, %d values compared, %.1f s"
         % (mode, steps, right, test_n, host.frames_sent, host.checked, time.time() - t0))
     return right / test_n
@@ -257,25 +318,29 @@ def main():
     t.add_argument("--test", type=int, default=100)
     args = p.parse_args()
 
-    if args.link == "model":
-        link = ModelLink()
-    elif args.board == "ttboard":
-        link = MpLink(args.port, "TTBoardIO(%r, %d)" % (args.project, args.clock))
-    else:
-        pins = [int(v) for v in args.pins.split(",")]
-        if len(pins) != 7:
-            p.error("--pins needs 7 GPIO numbers: sck,cs_n,mosi,miso,busy,rst_n,clk")
-        link = MpLink(args.port, "PinIO(%s, %d)" % (", ".join(map(str, pins)), args.clock))
-    host = T1Host(link)
+    link = None
     try:
+        if args.link == "model":
+            link = ModelLink()
+        elif args.board == "ttboard":
+            link = MpLink(args.port, "TTBoardIO(%r, %d)" % (args.project, args.clock))
+        else:
+            pins = [int(v) for v in args.pins.split(",")]
+            if len(pins) != 7:
+                p.error("--pins needs 7 GPIO numbers: sck,cs_n,mosi,miso,busy,rst_n,clk")
+            link = MpLink(args.port, "PinIO(%s, %d)" % (", ".join(map(str, pins)), args.clock))
+        host = T1Host(link)
         if args.command == "selftest":
             selftest(host)
         else:
             train(host, args.mode, args.steps, args.check_every, args.test)
     except Mismatch as e:
         sys.exit("MISMATCH after %d frames: %s" % (host.frames_sent, e))
+    except LinkError as e:
+        sys.exit("LINK ERROR: %s" % e)
     finally:
-        link.close()
+        if link is not None:
+            link.close()
 
 
 if __name__ == "__main__":

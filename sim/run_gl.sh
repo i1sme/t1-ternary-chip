@@ -1,4 +1,5 @@
 #!/bin/bash
+set -o pipefail
 # Usage: bash run_gl.sh [gate-level netlist file]. script.hex and script_len.vh must be next to it (python3 gen_script.py).
 # inside the iic-osic-tools image: simulation of the final gate-level netlist on the PDK cell models
 # Запуск: bash run_gl.sh [файл со схемой из вентилей]. Рядом нужны script.hex и script_len.vh (python3 gen_script.py).

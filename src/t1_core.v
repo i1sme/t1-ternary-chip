@@ -327,6 +327,10 @@ module t1_core (
         if (busy && ph && i == f_i)   assert(x_q == f_x);
         // ---- C1. The state machine never hangs: an operation lasts exactly 260 cycles (forward pass) or 516 (training) ----
         // ---- C1. Автомат не зависает: операция длится ровно 260 тактов (прямой проход) или 516 (обучение) ----
+        // Check the request independently of the RTL start decoder.
+        if ($past(rst_n && !busy && bus_we && bus_addr == 8'h01 && |bus_wdata[1:0])) begin
+            assert(fwd && train == $past(bus_wdata[1]) && mode_b == $past(bus_wdata[2]));
+        end
         if (fwd) assert(f_cnt == {j, 6'd0} + j + {i, 1'b0} + ph + {last, 1'b0});   // 65 * j + 2 * i + phase (+2 on the sum-store cycle) / 65 * j + 2 * i + фаза (+2 на такте сохранения суммы)
         if (upd) assert(f_cnt == 10'd260 + {idx, 1'b0} + ph);
         if ($past(rst_n) && $past(busy) && !busy) begin
@@ -358,7 +362,8 @@ module t1_core (
                        && kexp == $past(kexp) && wlim == $past(wlim) && scratch == $past(scratch) && train == $past(train));
                 if (!$past(upd)) assert(f_w == $past(f_w) && f_b == $past(f_b) && lfsr == $past(lfsr));
             end
-            if (!$past(fwd)) assert(f_y == $past(f_y) && result == $past(result));
+            if (!$past(fwd && last && j == f_j)) assert(f_y == $past(f_y));
+            if (!$past(fwd)) assert(result == $past(result));
             // ---- C6. Outside an operation only a bus write changes state ----
             // ---- C6. Вне операции состояние меняет только запись по шине ----
             if (!$past(busy) && !$past(bus_we)) begin
@@ -369,7 +374,18 @@ module t1_core (
             end
             // ---- C7. Weight walk: saturation without overflow ----
             // ---- C7. Обход весов: насыщение без переполнения ----
+            // One advance per compute phase, even for an unchanged weight.
+            if ($past(upd && ph))
+                assert(lfsr == lfsr_adv16($past(lfsr)));
+            else if ($past(!busy && bus_we && bus_addr == 8'h14))
+                assert(lfsr == {$past(lfsr[15:8]), $past(bus_wdata)});
+            else if ($past(!busy && bus_we && bus_addr == 8'h15))
+                assert(lfsr == {$past(bus_wdata), $past(lfsr[7:0])});
+            else
+                assert(lfsr == $past(lfsr));
             if ($past(upd)) begin
+                // C1 visits each index once. Only the last compute cycle can change this bias.
+                if (!$past(ph && i == 5'd31 && j == f_j)) assert(f_b == $past(f_b));
                 if ($past(idx) != f_a) assert(f_w == $past(f_w));       // only the current weight changes / меняется только текущий вес
                 if (!mode_b) begin
                     // the latent weight changes by at most 1 (in 6 bits, so without wrap-around) ...
@@ -399,8 +415,13 @@ module t1_core (
         if (bus_addr == {3'b001, f_i}) assert(bus_rdata == (busy ? 8'h00 : f_x));
         // ---- C10. After a reset cycle the memory and the state are in their initial values ----
         // ---- C10. После такта сброса память и состояние в исходном виде ----
-        if (!$past(rst_n)) assert(f_w == 5'd0 && f_x == 8'sd0 && f_b == 8'sd0 && f_y == 16'sd0 && !busy && !err
-                                  && thr == 4'd4 && wlim == 5'h0F && lfsr == 16'hACE1 && !mode_b);
+        if (!$past(rst_n)) begin
+            assert(f_w == 0 && f_x == 0 && f_b == 0 && f_y == 0);
+            assert(!busy && !done && !err && result == 0 && !train && !upd && !ph && !last);
+            assert(idx == 0 && acc == 0 && best_y == 0);
+            assert(!mode_b && thr == 4'd4 && wlim == 5'h0F && lfsr == 16'hACE1);
+            assert(scratch == 0 && label == 0 && margin == 0 && kexp == 0);
+        end
     end
 `endif
 endmodule

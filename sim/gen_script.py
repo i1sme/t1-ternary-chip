@@ -4,6 +4,7 @@ Every line of script.hex: operation, address, data.
   00 write   01 read and compare   02 wait for the operation to end   03 reset
   04 truncated SPI frame (no write must happen)
   05 write frame with 32 extra SCK cycles (the extra cycles must not cause a second write)
+  06 read STATUS and compare only BUSY
 
 Строит сценарий проверки чипа T1 и ожидаемые ответы по эталонной модели.
 
@@ -11,13 +12,14 @@ Every line of script.hex: operation, address, data.
   00 запись   01 чтение со сверкой   02 ждать конца операции   03 сброс
   04 оборванный кадр SPI (запись не должна произойти)
   05 кадр записи с 32 лишними тактами SCK (лишние такты не должны дать вторую запись)
+  06 чтение STATUS со сверкой только BUSY
 """
 import random, sys
 sys.path.insert(0, "../model")
 from t1_chip import T1Chip, ID
 from t1_model import N_IN, N_OUT
 
-WR, RD, WAIT, RST, ABORT, LONGF = range(6)
+WR, RD, WAIT, RST, ABORT, LONGF, RD_BUSY = range(7)
 chip = T1Chip()
 ops = []
 starts = 0
@@ -39,8 +41,12 @@ def train_peek(mode_b, a):                            # training step and an imm
     global starts
     d = (mode_b << 2) | 2
     chip.write(0x01, d); ops.append((WR, 0x01, d)); starts += 1
-    exp = 0x00 if (a >= 0x80 or 0x20 <= a <= 0x3F) else chip.read(a) | (1 if a == 0x02 else 0)
-    ops.append((RD, a, exp)); ops.append((WAIT, 0, 0))
+    if a == 0x02:
+        ops.append((RD_BUSY, a, 1))
+    else:
+        exp = 0 if a >= 0x80 or 0x20 <= a <= 0x3F else chip.read(a)
+        ops.append((RD, a, exp))
+    ops.append((WAIT, 0, 0))
 def cfg(label=0, margin=0, k=0, thr=4, wlim=0x0F):
     wr(0x03, label); wr(0x05, margin); wr(0x06, k); wr(0x04, thr); wr(0x16, wlim)
 def seed(v): wr(0x14, v & 0xFF); wr(0x15, v >> 8)
@@ -190,6 +196,10 @@ load([(n * 7 + 3) & 31 for n in range(128)], [(n * 37 + 11) & 0xFF for n in rang
 for a in (0x80, 0x9F, 0xD5, 0xFF, 0x20, 0x31, 0x3F, 0x02, 0x07, 0x16):
     train_peek(0, a); rd(a)
 train_peek(1, 0xAA); train_peek(1, 0x02); rd_state()
+
+# RESULT changes to 3 only after the STATUS sample.
+rst(); load([0] * 128, [0] * 32, [0, 0, 0, 100])
+train_peek(0, 0x02); rd_result()
 
 # 11. Training step: random states, both modes
 # 11. Шаг обучения: случайные состояния, оба режима

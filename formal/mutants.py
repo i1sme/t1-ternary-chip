@@ -4,8 +4,16 @@ Run from the formal folder: python3 mutants.py   (needs yowasp-sby, yosys, z3 in
 Проверка самих свойств: в RTL вносится одна ошибка, формальное доказательство обязано сломаться.
 Запуск из папки formal: python3 mutants.py   (нужны yowasp-sby, yosys, z3 в PATH)
 """
-import subprocess, shutil, os
-HERE = os.path.dirname(os.path.abspath(__file__)); RTL = os.path.join(HERE, "..", "src")
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+RTL = HERE.parent / "src"
+TIMEOUT = 120
 MUTS = [
     ("t1_core", "wire mem_we = bus_we && !busy;", "wire mem_we = bus_we;", "запись во время операции"),
     ("t1_core", "acc > best_y", "acc >= best_y", "при равенстве побеждает больший номер"),
@@ -22,17 +30,147 @@ MUTS = [
     ("t1_spi",  "if (sck_rise && bitcnt != 5'd24) begin", "if (sck_rise) begin", "лишние такты SCK считаются"),
     ("t1_spi",  "if (bitcnt == 5'd16) shift_out <= bus_rdata;", "if (bitcnt == 5'd17) shift_out <= bus_rdata;", "ответ чтения сдвинут на бит"),
     ("t1_spi",  "bus_we    <= is_write;", "bus_we    <= 1'b1;", "чтение вызывает запись"),
+    ("t1_core", "scratch <= 8'h00;", "scratch <= 8'h01;", "сброс оставляет ненулевой scratch"),
+    ("t1_core", "(bus_wdata[0] || bus_wdata[1])", "bus_wdata[1]", "игнорируется запуск прямого прохода"),
+    ("t1_core", "train <= bus_wdata[1];", "train <= bus_wdata[0];", "перепутаны типы операции"),
+    ("t1_core", "upd && ph && (i == 5'd31)", "upd && ph && (i >= 5'd30)", "две записи смещения"),
+    ("t1_core", "lfsr <= lfsr_adv16(lfsr);", "lfsr <= lfsr;", "нет продвижения LFSR"),
+    ("t1_core", "if (bus_addr == 8'h14) lfsr", "if (bus_addr == 8'h17) lfsr", "посторонняя запись меняет LFSR"),
 ]
-for n, (mod, a, b, what) in enumerate(MUTS, 1):
-    d = f"/tmp/fmut/m{n}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d + "/src"); os.makedirs(d + "/formal")
-    for f in os.listdir(RTL):
-        s = open(os.path.join(RTL, f)).read()
-        if f == mod + ".v":
-            assert s.count(a) == 1, a
-            s = s.replace(a, b)
-        open(f"{d}/src/{f}", "w").write(s)
-    shutil.copy(os.path.join(HERE, mod + ".sby"), d + "/formal")
-    r = subprocess.run(f"yowasp-sby -f {mod}.sby" + (" prove" if mod == "t1_spi" else ""), shell=True, cwd=d + "/formal", capture_output=True, text=True)
-    last = [l for l in r.stdout.splitlines() if "DONE" in l]
-    verdict = last[-1].split("DONE")[1].strip() if last else "нет итога"
-    print(f"{n}. {mod}: {what}: {'поймана' if 'FAIL' in verdict or 'UNKNOWN' in verdict else 'НЕ ПОЙМАНА'} {verdict}", flush=True)
+
+# Directed bus writes after reset for deep BMC. Only inputs are constrained,
+# never DUT state or assertions. Depth includes reset, setup and the failing edge.
+STIMULI = {
+    1: (8, [0x0101, 0x0701]),                    # write during BUSY
+    2: (140, [0x0101]),                          # all sums equal
+    3: (26, [0x8702, 0x0105]),                   # illegal trit at i=7
+    4: (335, [0x107F, 0x05FF, 0x0102]),         # positive error at maximum bias
+    5: (275, [0x800F, 0x2001, 0x05FF, 0x0102]), # positive update at WLIM
+    6: (275, [0x8003, 0x2001, 0x05FF, 0x0106]), # -1 trit, positive update
+    7: (70, [0x0101]),
+    8: (522, [0x0102]),
+    9: (10, [0x1001, 0x0101]),                   # nonzero initial accumulator
+    10: (8, [0x0101, 0x0102]),
+    11: (8, [0x2001, 0x0101, 0x2000]),
+    19: (335, [0x05FF, 0x0102]),
+    20: (270, [0x0102]),
+}
+
+
+def bmc_config(n, mod, src):
+    depth, writes = STIMULI.get(n, (12, []))
+    top = mod
+    if mod == "t1_spi":
+        # A read with nonzero reply data and extra clocks after bit 24.
+        depth = 64
+        stimulus = """
+    t1_spi dut(.clk(clk), .rst_n(t >= 4), .cs_n(t < 6), .sck(t[0]),
+               .mosi(1'b0), .bus_rdata(8'hA5));"""
+    elif writes:
+        cases = "\n".join(f"        {i}: frame = 16'h{v:04x};" for i, v in enumerate(writes, 1))
+        stimulus = f"""
+    reg [15:0] frame;
+    always @(*) case (t)
+{cases}
+        default: frame = 0;
+    endcase
+    t1_core dut(.clk(clk), .rst_n(t != 0), .bus_we(t != 0 && t <= {len(writes)}),
+                .bus_addr(frame[15:8]), .bus_wdata(frame[7:0]));"""
+    else:
+        stimulus = ""
+    if stimulus:
+        top = "witness"
+        with src.open("a") as f:
+            f.write(f"""
+module witness(input clk);
+    reg [9:0] t = 0;
+    always @(posedge clk) t <= t + 1;
+{stimulus}
+endmodule
+""")
+    return f"""[options]
+mode bmc
+depth {depth}
+[engines]
+smtbmc --nopresat z3
+[script]
+read_verilog -formal {mod}.v
+prep -top {top} -flatten
+memory_map
+opt -full
+[files]
+../src/{mod}.v
+"""
+
+
+def check(folder, name, config, args, deadline):
+    remaining = int(deadline - time.monotonic())
+    if remaining <= 0:
+        return "TIMEOUT"
+    # SBY owns the solver processes. Give it the deadline so it stops them too.
+    config = config.replace("[options]", f"[options]\ntimeout {remaining}")
+    (folder / (name + ".sby")).write_text(config)
+    command = ["yowasp-sby", "-d", name, name + ".sby", *args]
+    with subprocess.Popen(command, cwd=folder, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True) as proc:
+        try:
+            log, _ = proc.communicate(timeout=remaining + 5)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+            return "TIMEOUT"
+    status = folder / name / "status"
+    fields = status.read_text().split() if status.exists() else []
+    verdict = fields[0] if fields else "ERROR"
+    if verdict == "TIMEOUT" or (verdict, proc.returncode) in {("PASS", 0), ("UNKNOWN", 4)}:
+        return verdict
+    if verdict == "FAIL" and proc.returncode == 2 and (folder / name / "engine_0/trace.vcd").is_file():
+        return "FAIL"
+    print(log[-800:], flush=True)
+    return "ERROR"
+
+
+def run(n):
+    try:
+        return run_mutant(n)
+    except (OSError, ValueError) as exc:
+        print(f"{n}. ERROR: {exc}", flush=True)
+        return "ERROR", "ERROR"
+
+
+def run_mutant(n):
+    mod, a, b, what = MUTS[n - 1]
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        folder = Path(tmp) / "formal"
+        folder.mkdir()
+        src = Path(tmp) / "src" / (mod + ".v")
+        src.parent.mkdir()
+        rtl = (RTL / src.name).read_text()
+        if rtl.count(a) != 1:
+            raise ValueError(f"mutation {n}: expected one occurrence of {a}")
+        src.write_text(rtl.replace(a, b))
+        deadline = time.monotonic() + TIMEOUT
+        args = ["prove"] if mod == "t1_spi" else []
+        proof = check(folder, "proof", (HERE / (mod + ".sby")).read_text(), args, deadline)
+        final = proof
+        if proof == "UNKNOWN":
+            config = bmc_config(n, mod, src)
+            bounded = check(folder, "bounded", config, [], deadline)
+            # A bounded PASS does not settle an inconclusive proof.
+            final = "UNKNOWN" if bounded == "PASS" else bounded
+        detail = f", bmc={bounded}" if proof == "UNKNOWN" else ""
+        print(f"{n}. {mod}: {what}: prove={proof}{detail} => {final}", flush=True)
+        return proof, final
+
+
+if __name__ == "__main__":
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        proofs, results = zip(*pool.map(run, range(1, len(MUTS) + 1)))
+    for label, outcomes in (("prove", proofs), ("итог", results)):
+        counts = Counter(outcomes)
+        print(label, " ".join(f"{key}={counts[key]}" for key in ("PASS", "FAIL", "UNKNOWN", "ERROR", "TIMEOUT")))
+    raise SystemExit(int(any(result != "FAIL" for result in results)))
