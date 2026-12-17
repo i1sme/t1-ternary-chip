@@ -1,9 +1,10 @@
 # Physical design of T1, stage 8 (15 Dec 2026)
 
-Русская версия: [PHYSICAL.ru.md](PHYSICAL.ru.md). This document is chronological: the settings and numbers in force are
-in the last section.
+Русская версия: [PHYSICAL.ru.md](PHYSICAL.ru.md). The first table summarises the saved local run.
+The sections that follow trace the changes leading to the final settings.
 
-The numbers below were obtained before the top module was renamed from `tt_um_t1` to `tt_um_i1sme_t1`; the rename did not change the logic.
+The top module was renamed from `tt_um_t1` to `tt_um_i1sme_t1` without changing the logic.
+The saved Magic report (`results/drc.magic.rpt`) already uses the new name.
 
 Physical design is the path from Verilog to the drawing of the chip layers (a GDS file). It is done by LibreLane,
 the same tool set Tiny Tapeout uses to build projects: synthesis (Yosys), cell placement and wire
@@ -11,32 +12,33 @@ routing (OpenROAD), layout rule check (Magic DRC), layout versus schematic (Netg
 timing analysis (OpenSTA).
 
 The run is local: Docker image `hpretl/iic-osic-tools` (LibreLane 3.1.0.dev8, PDK sky130A), settings from the
-Tiny Tapeout `ttsky` template (4x2 tile block, 682.64 by 225.76 um, routing up to met4). This is not the build on the
-Tiny Tapeout servers: that build and their pre-submission check (precheck) come at stage 9.
+Tiny Tapeout `ttsky` template (4x2 tile block, 682.64 by 225.76 um, routing up to met4). The 40% variant passed the GitHub build
+and Tiny Tapeout precheck on 15 Dec. Stage 9 still needs those checks on the commit to be submitted.
 
-    bash physical/harden.sh   # about 25 minutes, result in /tmp/t1_harden/runs/run/final
+Run from the repository root. Choose a new build directory each time. The script stops if it already exists.
 
-## Result of the last run
+    bash physical/harden.sh /tmp/t1_harden_01   # about 25 minutes, output in /tmp/t1_harden_01/runs/run/final
+
+## Saved local run (40% margin after placement)
 
 | Check | Result |
 | --- | --- |
-| Routing | 0 violations, wire length 293 mm |
+| Routing | 0 violations, wire length 286 mm |
 | Layout rules (Magic DRC) | 0 errors |
 | Layout versus schematic (LVS) | match, 0 differences |
-| Antennas | 0 violations, 41 protection diodes inserted |
-| Setup time, 32 ns target (25 MHz with 20% margin) | met in all 9 corners; worst slack +2.39 ns |
-| Hold time | met in all 9 corners; worst slack +0.12 ns |
-| Gate-level simulation | the whole main scenario passes (see below) |
-| Cell area | 79 573 um2, 53% of the block |
-| Signal edges | no pin slower than 1.5 ns in any corner, worst 1.40 ns; no capacitance violations |
+| Antennas | 0 violations, 25 diodes reported by `antenna_diodes_count` |
+| Setup time, 32 ns target (25 MHz with 20% margin) | met in all 9 corners, worst slack +17.6 ns |
+| Hold time | met in all 9 corners, worst slack +0.055 ns |
+| Gate-level simulation | the earlier main scenario passed (see below) |
+| Cell area | 67 976 um2, 46% of the core area |
+| Signal edges | 449 pins above 0.75 ns in the worst corner, no capacitance violations |
 | Flip-flops | 1147 |
-| Power estimate at 25 MHz | 4.2 mW |
+| Power estimate (`power__total`) | 4.08 mW |
 
 A corner is a combination of conditions for which delays are computed: fast, typical or slow silicon,
 temperature, voltage, and three variants of wire parasitics. The worst one for setup time is
-slow silicon, 100 C, 1.60 V. There the longest path takes 29.6 ns (a limit of about 33 MHz).
-In typical conditions (25 C, 1.80 V) the same path takes 15.2 ns. The slack in the worst corner is small not because of the logic: the optimiser
-spends the free time on buffers that sharpen the edges. With milder settings the same RTL gives +11.3 ns of slack.
+slow silicon, 100 C, 1.60 V. The worst hold slack occurs on fast silicon at -40 C and 1.95 V
+with minimum wire parasitics. Both extremes are in `results/timing_summary.rpt`.
 
 The result files are in `results/`: `floorplan.png` (cells coloured by function, drawn by `render_layout.py`), `layout.png` (all layers at once; a flat colour, because the top power straps cover the cells), `timing_summary.rpt`, `metrics.csv`, the DRC report.
 The GDS itself and the gate-level netlist are not stored in the repository (13 MB); `harden.sh` or the GitHub build regenerates them.
@@ -63,8 +65,8 @@ One consequence is visible from outside: a bus read of W and X memory during an 
 Before, this was not defined by the specification and was not checked. Now it is written in the specification,
 checked by the scenario (section 10.9 in `sim/gen_script.py`) and formally proved (property C9).
 
-After the change everything was verified again: model against RTL (210 476 operations and 200 000 random training steps),
-formal proofs, mutation testing of the tests. Details are in `sim/COVERAGE.md` and `formal/README.md`.
+After the change the RTL matched the model on the earlier main scenario (210 476 records) and on
+200 000 random training steps. Formal proofs and mutation tests were repeated as well.
 
 ## What was changed in the LibreLane settings
 
@@ -81,26 +83,30 @@ corner a path was 7 ns short: chains of slow delay buffers had been inserted int
 ## Gate-level simulation
 
 The final netlist `tt_um_i1sme_t1.nl.v` (gates and flip-flops after routing, with all buffers) was run with the same testbench
-and the same scenario as the RTL, on the cell models from the PDK:
+and the same scenario as the RTL at the time, on the cell models from the PDK.
+To repeat with today's scenario, run `python3 gen_script.py` in `sim/` first. The default netlist
+name is `gate_level_netlist.v`. Pass the actual name if it differs.
 
-    # inside the iic-osic-tools image, in a folder with tb_t1.v, script.hex, script_len.vh and tt_um_i1sme_t1.nl.v
-    bash run_gl.sh            # sim/run_gl.sh, Verilator 5.054, about 8 minutes
+    # inside the iic-osic-tools image, in sim/ with tb_t1.v, script.hex, script_len.vh and tt_um_i1sme_t1.nl.v
+    bash run_gl.sh tt_um_i1sme_t1.nl.v   # Verilator 5.054, about 8 minutes
 
-Result on the netlist of the last run: all checks passed, 210 476 SPI operations, 1364 starts.
+All checks passed on the earlier scenario (210 476 records, 1364 starts). The expanded scenario
+(210 653 records, 1365 starts) has been run on RTL only.
 
 This is a check of the logic without delays: it shows that synthesis and routing did not change the behaviour.
 Timing is checked by the static analysis above.
 
 ## What remains open
 
-- 240 pins remain above the LibreLane soft target of 0.75 ns in the worst corner (up to 1.40 ns), 17 in typical conditions (up to 0.85 ns). All are within the library tables.
+- Compare the local hold slack of +0.055 ns with `runs/wokwi/final/metrics.csv` in the GitHub
+  `GDS_logs` artifact for the commit to be submitted. Confirm that precheck passes on that commit.
+- 449 pins exceed the 0.75 ns soft target in the worst corner and 5 in the nominal typical corner.
 - There is no gate-level simulation with delays (SDF).
-- The KLayout DRC check is disabled in the Tiny Tapeout template; precheck does it at submission.
+- The local Tiny Tapeout template disables KLayout DRC.
 - The long random scenario (200 000 steps) was not run on gates, only on RTL.
 - Power is an OpenSTA estimate without recorded signal activity.
-- The top module name must include the GitHub user name at submission; repeat the run after the rename.
 
-## Slow signal edges
+## Slow signal edges (earlier one-cycle runs)
 
 An edge (slew) is the time a signal takes to go from 0 to 1 or back. The LibreLane target is 0.75 ns. The delay tables
 in the cell library end at 1.5 ns: if an edge is slower, the delay is an extrapolation of the table and less accurate.
@@ -134,7 +140,7 @@ the cell and the input are read into registers, in the second comes the addition
 A forward pass takes 260 cycles instead of 132 (10.4 us), a training step 516 instead of 260 (20.6 us).
 For comparison: one SPI frame at 2 MHz lasts 12 us, loading 32 inputs about 400 us.
 
-| | One cycle per weight (before 15 Dec 2026) | Two cycles per weight (now in `src/`) |
+| | One cycle per weight (before 15 Dec 2026) | Two cycles per weight (earlier 60% run) |
 | --- | --- | --- |
 | Pins with an edge above 1.5 ns, worst corner | 30 | 0 |
 | Pins with an edge above 0.75 ns, worst corner | 604 | 240 |
@@ -147,13 +153,13 @@ For comparison: one SPI frame at 2 MHz lasts 12 us, loading 32 inputs about 400 
 | Cell area | 70 640 um2 (47%) | 79 573 um2 (53%) |
 | Flip-flops | 1133 | 1147 |
 
-Settings: 60% repair margins for edges and capacitance (`config.json`).
+That run used 60% repair margins for edges and capacitance.
 With the one-cycle RTL such margins broke setup time; here there is room for them. The area grew because of buffers.
 
-Verified: the main scenario (210 476 operations) and the long random one (200 000 training steps) match the model,
-formal properties C1-C10 were rewritten for two cycles (an operation is exactly 260 or 516 cycles) and proved,
-mutation testing of the properties catches 14 of 15. The gate-level netlist after routing passes the whole main scenario.
-Mutation testing of the simulation tests is described in `sim/COVERAGE.md`. This RTL was not run in Icarus.
+The earlier main scenario (210 476 records) passed on RTL and gates. The long random run
+(200 000 training steps) matched the model on RTL. Properties C1–C10 were adapted to two cycles per weight
+and proved. The expanded main scenario now passes in Icarus and Verilator. See `sim/COVERAGE.md` and
+`formal/README.md` for the current mutation results.
 
 ## GitHub build and final settings (15 Dec 2026)
 
@@ -179,7 +185,7 @@ on one net for nine minutes and failed. There were two causes, both found with t
 | Hold slack | +0.12 ns | +0.055 ns | +0.059 ns |
 | Cell area | 79 573 um2 (53%) | 67 976 um2 (46%) | 67 267 um2 (45%) |
 
-The numbers in the table are from local runs (LibreLane 3.1.0.dev8); the files in `results/` are from the 40% variant.
+The physical metrics are from local runs (LibreLane 3.1.0.dev8). The files in `results/` are from the 40% variant.
 On GitHub the 40% variant passed the GDS build (no setup, hold or capacitance violations; a warning about edges
 above 0.75 ns in the slow corners only), the Tiny Tapeout precheck and the cocotb test on the gate-level netlist. The exact numbers of the
 GitHub build may differ from the local ones because of the different OpenROAD version; they are in the `GDS_logs` artifact of the `gds` run

@@ -62,7 +62,7 @@ errors and timeouts give a nonzero exit code. A bounded PASS leaves the proof UN
 ## What formal verification does not cover
 
 - Correctness of the arithmetic itself (the sum equals sum(t*x) + b, the training step follows the rule, the LFSR polynomial and period).
-  This is checked by simulation against the model: 210 653 operations and 200 000 random training steps.
+  This is checked by simulation against the model: 210 653 script records and 200 000 random training steps.
 - No separate cover run was performed on the original core. BMC counterexamples apply to the mutants.
 - Metastability of the SPI inputs and timing: that is the physical level, `physical/PHYSICAL.md`.
 - The top level `tt_um_i1sme_t1` (reset synchroniser, pin wiring) was not verified formally, only by simulation.

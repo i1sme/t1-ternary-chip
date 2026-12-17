@@ -11,8 +11,10 @@ The check of the final gate-level netlist is described in `physical/PHYSICAL.md`
 
 | Run | Size | Icarus Verilog 13.0 | Verilator 5.054 |
 | --- | --- | --- | --- |
-| Main scenario `gen_script.py` | 210 653 script operations, 1365 starts (forward pass and training) | passes, exit 0, about 28 min | passes, exit 0 |
-| Long random `gen_long.py` | 1 708 785 operations, 100 000 training steps in mode A and 100 000 in mode B | not run (estimate: several hours) | passes, exit 0 |
+| Main scenario `gen_script.py` | 210 653 script records, 1365 starts (forward pass and training) | passes, exit 0, about 28 min | passes, exit 0 |
+| Long random `gen_long.py` | 1 708 785 script records, 100 000 training steps in mode A and 100 000 in mode B | not run (estimate: several hours) | passes, exit 0 |
+
+The counts include waits and resets as well as SPI transfers. One record is one line of the scenario file.
 
 In both simulators the full scenario with a deliberately wrong expected ID (`0x00` instead of `0xA1`)
 reported one error and exited with code 1. Verilator wrote `coverage.dat` on success.
@@ -24,7 +26,8 @@ memory reads during training, a BUSY-only STATUS check before the final result i
 300 random forward passes, 300 random training steps, three chains of 160 steps on the real dataset.
 
 The long scenario covers criterion 3 of the specification (at least 100 000 random steps in each mode).
-Caveat: it was passed in Verilator only.
+It passed in Verilator only. Every 64 steps and at the end of each mode, `rd_state()` checks W and
+addresses `0x02` through `0x16` (including B, Y and the LFSR). It skips the X input memory.
 
 ## Coverage (Verilator, main scenario)
 
@@ -62,8 +65,8 @@ The SPI bug found formally at stage 6 (the bit counter did not stop) is also cau
 
 16 of 20 caught. Build errors, unexpected exits and misses outside the four exceptions below give a nonzero exit code.
 
-- Bug 10 (the bias is updated on weight 30 instead of 31) does not change the behaviour of the chip: the neuron error does not depend
-  on the bias within the walk, so the result of the step is the same. This is an equivalent mutant, not a hole in the tests.
+- Bug 10 updates the bias on weight 30 instead of 31. The error depends on the stored sum, so the final
+  state is the same. A read of B while BUSY between those updates could distinguish the two versions.
 - Bugs 15 and 16 (on reset, W and X memory get what is on the data bus instead of zero) are not visible from outside
   as long as reset lasts two cycles or more: the SPI slave clears the data bus itself on the first reset cycle.
   The testbench holds reset for 5 cycles. The difference would show only with a reset of exactly one cycle.
@@ -73,12 +76,16 @@ The SPI bug found formally at stage 6 (the bit counter did not stop) is also cau
 
 ## Known gaps
 
-- Simulation does not check a bus write during an operation (a write frame at SPI 2 MHz is longer than the operation).
-  Closed formally: properties C5, C8, C9 in `formal/README.md`. Reads during a training step are checked by the scenario (section 10.9).
+- The main scenario checks reads during training (section 10.9). A 24-bit write takes 12 us at 2 MHz,
+  longer than inference (10.4 us) but shorter than training (20.6 us) at 25 MHz. The cocotb test
+  `test_operation_timing_and_busy_rules` in `test/test.py` checks that a write to SCRATCH during training
+  is ignored. Formal properties C5, C8 and C9 cover writes, STATUS and memory reads respectively.
 - A reset in the middle of an operation and a one-cycle reset are not checked by the scenario. Closed formally: property C10.
 - Gate-level simulation runs without delays (it checks the logic of the netlist after routing). Timing is checked by static analysis, `physical/PHYSICAL.md`.
 
 ## How to reproduce
+
+Run from `sim/`.
 
     python3 gen_script.py
     iverilog -g2012 -o tb.vvp tb_t1.v ../src/*.v && vvp tb.vvp

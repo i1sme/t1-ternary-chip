@@ -47,7 +47,7 @@ of that trade-off in hardware:
 | Update | counter moves by 1, saturates at configurable limits | trit moves by 1 with probability 2^-k (LFSR) |
 | Accuracy in the model (4 classes, strong noise) | about 93.5% | about 70-72% |
 
-A floating-point reference reaches 96.0% on the same data. The experiments (`experiments/RESULTS.md`) also show that
+A reference with unsaturated integer weights reaches 96.0% on the same data. The experiments (`experiments/RESULTS.md`) also show that
 accuracy follows the number of states per weight, not the radix they are counted in.
 
 ## Architecture
@@ -62,14 +62,15 @@ The register map and the pinout are in [docs/info.md](docs/info.md) and [info.ya
 
 ## Verification
 
-The chip is specified by a bit-exact Python model (`model/t1_chip.py`). Everything else is checked against it.
+The bit-exact Python model (`model/t1_chip.py`) supplies the expected results for simulation and host tests.
 
 | Method | What was done |
 | --- | --- |
-| Model vs RTL simulation (`sim/`) | 210 476 SPI operations of directed and random tests, plus 200 000 random chained training steps, replayed in Verilator. All RTL lines and branches are executed. |
-| Formal proofs (`formal/`) | 10 properties of the core and 4 of the SPI slave proved by k-induction with SymbiYosys and Z3: operations last exactly 260 or 516 cycles, no arithmetic overflow, argmax is correct, writes during an operation change nothing, weights saturate without wrap-around, state after reset. |
-| Mutation testing | Bugs are injected into the RTL one at a time. Simulation catches 16 of 20, the formal proofs 14 of 15. The survivors are equivalent mutants or are caught by the other method; each one is explained in the reports. |
-| Gate-level simulation | The full 210 476-operation scenario passes on the post-layout netlist with the SKY130 cell models. |
+| Model vs RTL simulation ([report](sim/COVERAGE.md)) | The main scenario passes in Icarus and Verilator on the current RTL. Its 210 653 script records include waits and resets as well as SPI transfers, with 1365 starts. Verilator also passes 200 000 chained random training steps and covers all RTL lines and branches in the main scenario. |
+| Formal proofs ([report](formal/README.md)) | SymbiYosys and Z3 prove 10 core properties (C1–C10) and 4 SPI properties (S1–S4) by induction. The core checks cover start, mode, duration and DONE, overflow, argmax and Y timing, ERR, bus access, weight and bias limits, bias update timing, LFSR advance and reset. SPI checks cover write timing, address, data and MISO. |
+| Mutation testing | Simulation catches 16/20. The other 4 are equivalent for the observations in the scenario. Formal checks give counterexamples from reset for 21/21 mutants, 5 directly and 16 by bounded model checking. |
+| Gate-level simulation | The earlier main scenario (210 476 records, 1364 starts) passed on the post-layout netlist with the SKY130 cell models. |
+| FPGA host | 13 tests without a board cover transport and diagnostics. Another 3 cocotb tests run the host and agent against RTL. |
 | CI tests (`test/`) | cocotb tests drive the chip over SPI and compare with the model, on RTL and on the gate-level netlist built by the Tiny Tapeout flow. |
 
 Formal verification found a real bug that simulation had missed: the SPI bit counter did not stop after 24 bits, so a
@@ -85,9 +86,9 @@ from a local run of the same configuration.
 | --- | --- |
 | Routing, Magic DRC, Netgen LVS, antenna | clean |
 | Setup timing, 32 ns target (25 MHz with 20% margin) | met in all 9 corners, worst slack +17.6 ns at slow silicon, 100 C, 1.60 V |
-| Hold timing | met in all 9 corners |
+| Hold timing | met in all 9 corners, worst local slack +0.055 ns |
 | Signal transition time | no pin slower than 1.5 ns in any corner (worst 1.36 ns); 449 pins remain above the 0.75 ns soft target in the slowest corner |
-| Cell area | 67 976 square micrometres, 46% of the block |
+| Cell area | 67 976 square micrometres, 46% of the core area |
 | Flip-flops | 1147 |
 
 The picture above is drawn by `physical/render_layout.py` from the placed DEF and the netlist. The usual all-layer render
@@ -111,25 +112,37 @@ for repairing slow signal edges.
 
 ## Running it
 
+Run each command from the repository root with the tools on `PATH`. The Python tests use pytest and
+the scenario generator and host tests need NumPy. For cocotb use Icarus and `test/requirements.txt`.
+For the proofs use `yowasp-yosys` and `z3-solver`. The `yowasp-sby` command calls `yosys` and
+`yosys-smtbmc` by those names. With only YoWASP installed, put two executable shell wrappers on
+`PATH` that run `exec yowasp-yosys "$@"` and `exec yowasp-yosys-smtbmc "$@"`, respectively.
+
 ```sh
-# model unit tests
-cd model && python3 -m pytest -q
+# model and FPGA host tests, no board needed
+python3 -m pytest -q model fpga/host/test_t1host.py
 
-# CI tests on RTL (needs iverilog and the packages in test/requirements.txt)
-cd test && make
+# CI tests on RTL
+(cd test && make)
 
-# full regression (needs Verilator 5)
-cd sim && python3 gen_script.py
-verilator --cc --exe --build --timing --coverage -Wno-fatal --top tb_t1 tb_t1.v ../src/*.v cov_main.cpp -o sim
-./obj_dir/sim
+# generate the main scenario, then replay it on RTL with either simulator
+(cd sim && python3 gen_script.py)
+(cd sim && iverilog -g2012 -o tb.vvp tb_t1.v ../src/*.v && vvp tb.vvp)
+(cd sim && verilator --cc --exe --build --timing --coverage -Wno-fatal \
+    --top tb_t1 tb_t1.v ../src/*.v cov_main.cpp -o sim && ./obj_dir/sim)
 
-# formal proofs (needs yowasp-yosys, yosys and z3-solver)
-cd formal && yowasp-sby -f t1_core.sby && yowasp-sby -f t1_spi.sby prove
+# formal proofs and SPI reachability
+(cd formal && yowasp-sby -f t1_core.sby)
+(cd formal && yowasp-sby -f t1_spi.sby prove)
+(cd formal && yowasp-sby -f t1_spi.sby cover)
 ```
+
+The Verilator 5 build on macOS can fail in a path containing Cyrillic letters. In that case build
+from a copy of the repository under an ASCII-only path.
 
 ## FPGA
 
-[`fpga/`](fpga/README.md) has the build for the Tiny Tapeout FPGA breakout (iCE40UP5K: 53% of the logic cells, about 21 MHz),
+[`fpga/`](fpga/README.md) has the build for the Tiny Tapeout FPGA breakout (iCE40UP5K: 2772 of 5280 logic cells, 20.70 MHz locally),
 a PC program that drives T1 over SPI and compares every value with the model, and a test of that program against the RTL.
 It has not been run on a board yet.
 
