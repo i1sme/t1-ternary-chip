@@ -40,9 +40,13 @@ EQUIVALENT = {
 }
 
 
-def run(n):
-    a, b = MUTS[n - 1]
-    assert core.count(a) == 1, a
+def run(n=None):
+    label = "Базовый прогон" if n is None else f"мутант {n}"
+    rtl = core
+    if n is not None:
+        a, b = MUTS[n - 1]
+        assert core.count(a) == 1, a
+        rtl = core.replace(a, b)
     with tempfile.TemporaryDirectory(dir="/tmp") as d:
         os.mkdir(d + "/rtl")
         for f in ("tb_t1.v", "cov_main.cpp", "script.hex", "script_len.vh"):
@@ -50,30 +54,38 @@ def run(n):
         for f in ("t1_spi.v", "tt_um_i1sme_t1.v"):
             shutil.copy(f"{SRC}/src/{f}", d + "/rtl")
         with open(d + "/rtl/t1_core.v", "w") as f:
-            f.write(core.replace(a, b))
+            f.write(rtl)
         r = subprocess.run(["verilator", "--cc", "--exe", "--build", "--timing", "--coverage",
                             "-Wno-fatal", "--top", "tb_t1", "tb_t1.v", "rtl/t1_core.v", "rtl/t1_spi.v",
                             "rtl/tt_um_i1sme_t1.v", "cov_main.cpp", "-o", "sim"],
                            cwd=d, capture_output=True, text=True)
         if r.returncode:
-            print(f"мутант {n}: НЕ СОБРАЛСЯ\n{r.stdout[-600:]}{r.stderr[-600:]}", flush=True)
+            print(f"{label}: НЕ СОБРАЛСЯ\n{r.stdout[-600:]}{r.stderr[-600:]}", flush=True)
             return "ERROR"
         r = subprocess.run("./obj_dir/sim", cwd=d, capture_output=True, text=True)
         summary = next((line for line in r.stdout.splitlines() if line.startswith("ОШИБОК:")), "")
-        if r.returncode == 1 and summary:
+        passed = r.returncode == 0 and "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" in r.stdout
+        detail = summary or EQUIVALENT.get(n, "")
+        if n is None:
+            verdict = "PASS" if passed else "ERROR"
+        elif r.returncode and "BUSY timeout: operation " in r.stdout + r.stderr:
             verdict = "CAUGHT"
-        elif r.returncode == 0 and "ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" in r.stdout:
+            detail = "BUSY timeout ($fatal)"
+        elif r.returncode == 1 and summary:
+            verdict = "CAUGHT"
+        elif passed:
             verdict = "EQUIVALENT" if n in EQUIVALENT else "MISSED"
         else:
             verdict = "ERROR"
-        detail = summary or EQUIVALENT.get(n, "")
         if verdict in ("ERROR", "MISSED"):
-            detail = (r.stdout + r.stderr)[-400:]
-        print(f"мутант {n}: {verdict} {detail}", flush=True)
+            detail = f"rc={r.returncode} " + (r.stdout + r.stderr)[-400:]
+        print(f"{label}: {verdict} {detail}".rstrip(), flush=True)
         return verdict
 
 
 if __name__ == "__main__":
+    if run() != "PASS":
+        raise SystemExit(1)
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(run, range(1, len(MUTS) + 1)))
     print(f"Поймано {results.count('CAUGHT')}/{len(MUTS)}, эквивалентных {results.count('EQUIVALENT')}, "

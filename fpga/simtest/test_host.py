@@ -64,7 +64,7 @@ async def test_selftest(dut):
     host = await start(dut)
     await bridge(t1host.selftest)(host, dut._log.info)
     assert host.checked > 1000
-    assert host.link.busy_seen() == 4
+    assert host.link.busy_counts() == (4, 4)
 
 
 @cocotb.test()
@@ -72,7 +72,7 @@ async def test_training_matches_model(dut):
     host = await start(dut)
     for mode in ("A", "B"):
         await bridge(t1host.train)(host, mode, 12, 6, 6, 0, dut._log.info)
-        assert host.link.busy_seen() == 18
+        assert host.link.busy_counts() == (18, 18)
 
 
 @cocotb.test()

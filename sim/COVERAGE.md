@@ -22,7 +22,7 @@ reported one error and exited with code 1. Verilator wrote `coverage.dat` on suc
 Main scenario: reset, all registers and the whole memory with direct and inverted patterns, non-existent addresses,
 truncated SPI frames, frames with extra SCK cycles, directed checks of the forward pass and the training step (margin boundary at exactly 4*M,
 saturation at every WLIM limit, weights beyond the limits, bias saturation, every k, code 10, zero LFSR,
-memory reads during training, a BUSY-only STATUS check before the final result is ready and a full comparison after completion),
+memory reads during training, a STATUS check before the final result is ready (BUSY = 1, reserved bits zero, mask 0xE3) and a full comparison after completion),
 300 random forward passes, 300 random training steps, three chains of 160 steps on the real dataset.
 
 The long scenario covers criterion 3 of the specification (at least 100 000 random steps in each mode).

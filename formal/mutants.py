@@ -136,26 +136,31 @@ def check(folder, name, config, args, deadline):
 
 def run(n):
     try:
-        return run_mutant(n)
+        return run_case(MUTS[n - 1][0], n)
     except (OSError, ValueError) as exc:
         print(f"{n}. ERROR: {exc}", flush=True)
         return "ERROR", "ERROR"
 
 
-def run_mutant(n):
-    mod, a, b, what = MUTS[n - 1]
+def run_case(mod, n=None):
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         folder = Path(tmp) / "formal"
         folder.mkdir()
         src = Path(tmp) / "src" / (mod + ".v")
         src.parent.mkdir()
         rtl = (RTL / src.name).read_text()
-        if rtl.count(a) != 1:
-            raise ValueError(f"mutation {n}: expected one occurrence of {a}")
-        src.write_text(rtl.replace(a, b))
+        if n is not None:
+            _, a, b, what = MUTS[n - 1]
+            if rtl.count(a) != 1:
+                raise ValueError(f"mutation {n}: expected one occurrence of {a}")
+            rtl = rtl.replace(a, b)
+        src.write_text(rtl)
         deadline = time.monotonic() + TIMEOUT
         args = ["prove"] if mod == "t1_spi" else []
         proof = check(folder, "proof", (HERE / (mod + ".sby")).read_text(), args, deadline)
+        if n is None:
+            print(f"Базовый прогон {mod}: prove={proof}", flush=True)
+            return proof, proof
         final = proof
         if proof == "UNKNOWN":
             config = bmc_config(n, mod, src)
@@ -168,6 +173,10 @@ def run_mutant(n):
 
 
 if __name__ == "__main__":
+    for mod in sorted({mutation[0] for mutation in MUTS}):
+        proof, _ = run_case(mod)
+        if proof != "PASS":
+            raise SystemExit(1)
     with ThreadPoolExecutor(max_workers=2) as pool:
         proofs, results = zip(*pool.map(run, range(1, len(MUTS) + 1)))
     for label, outcomes in (("prove", proofs), ("итог", results)):

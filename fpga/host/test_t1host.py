@@ -6,11 +6,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from t1_agent import Agent, BUSY, TTBoardIO
+from t1_agent import Agent, BUSY, MISO, TTBoardIO
 from t1host import (AgentLink, CTRL, ID, LinkError, Mismatch, ModelLink, MpLink,
-                    READ, T1Host, WRITE, selftest, train)
+                    READ, T1Host, WRITE, main, selftest, train)
 
 READ_ID = (READ, ID, 0)
+
+
+class TransportExecError(Exception):
+    pass
 
 
 @pytest.fixture
@@ -19,6 +23,8 @@ def serial(monkeypatch):
     port.exec.return_value = b""
     module = SimpleNamespace(SerialTransport=Mock(return_value=port))
     monkeypatch.setitem(sys.modules, "mpremote.transport_serial", module)
+    monkeypatch.setitem(sys.modules, "mpremote.transport",
+                        SimpleNamespace(TransportExecError=TransportExecError))
     return port
 
 
@@ -73,11 +79,32 @@ def test_bitstream_load_failed(serial, capsys):
     serial.close.assert_called_once()
 
 
+def test_init_error_survives_failed_exit(serial):
+    serial.exec.side_effect = [b"", b"Error accessing file: ENOENT\r\n"]
+    serial.exit_raw_repl.side_effect = OSError("exit failed")
+    with pytest.raises(LinkError, match="bitstream load failed.*ENOENT"):
+        MpLink("fake", "FakeIO()")
+    serial.exit_raw_repl.assert_called_once()
+    serial.close.assert_called_once()
+
+
+def test_agent_error_in_main(serial, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["t1host.py", "--port", "fake", "selftest"])
+    error = TransportExecError("Traceback (most recent call last):\r\n"
+                               "  File \"<stdin>\", line 1\r\n"
+                               "RuntimeError: BUSY did not fall after frame 67\r\n")
+    serial.exec.side_effect = [b"", b"", b"", b"00" * MpLink.CHUNK, error]
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == "LINK ERROR: RuntimeError: BUSY did not fall after frame 67"
+    serial.close.assert_called_once()
+
+
 def test_startup_and_busy_count(serial, capsys):
-    serial.exec.side_effect = [b"ready\n", b"Transmission complete\n", b"4\r\n"]
+    serial.exec.side_effect = [b"ready\n", b"Transmission complete\n", b"4 5\r\n"]
     link = MpLink("fake", "FakeIO()")
     assert link.init_stdout == capsys.readouterr().out == "ready\nTransmission complete\n"
-    assert link.busy_seen() == 4
+    assert link.busy_counts() == (4, 5)
     link.close()
 
 
@@ -113,18 +140,47 @@ def test_busy_never_high():
         options = {"steps": 1, "test_n": 1} if command is train else {}
         command(host, log=messages.append, **options)
         assert agent.busy_seen == 0
-        assert any("WARNING: BUSY never observed high" in line for line in messages)
+        starts = 2 if command is train else 4
+        assert f"BUSY high after 0 of {starts} starts" in messages
+        assert any("WARNING: BUSY never observed high" in line and "--clock 100000" in line
+                   for line in messages)
+        assert "wiring" not in " ".join(messages).lower()
+
+
+def test_slow_io_busy_only_on_last_edge():
+    io = Mock()
+    # The operation ends between the last MISO sample and the first poll.
+    io.get_uo.side_effect = [0] * 23 + [BUSY | MISO, 0]
+    agent = Agent(io)
+    assert agent.frames(bytes([WRITE, CTRL, 1])) == b"\x01"
+    assert io.get_uo.call_count == 25
+    assert agent.busy_seen == 1
+    assert agent.starts == 1
+
+
+def test_timeout_frame_since_reset():
+    io = Mock()
+    io.get_uo.return_value = BUSY
+    agent = Agent(io, busy_polls=2)
+    agent.frame = Mock(return_value=0)
+    agent.frames(bytes(READ_ID) * MpLink.CHUNK)
+    start = bytes([WRITE, CTRL, 2])
+    with pytest.raises(RuntimeError, match="after frame 67$"):
+        agent.frames(bytes(READ_ID) * 3 + start)
+    agent.reset()
+    with pytest.raises(RuntimeError, match="after frame 0$"):
+        agent.frames(start)
 
 
 def test_busy_count_once_per_start_and_timeout():
     io = Mock()
     agent = Agent(io, busy_polls=3)
-    agent.frame = Mock(return_value=0)
-    io.get_uo.side_effect = [BUSY, BUSY, 0, BUSY, 0]
-    agent.frames(bytes([WRITE, CTRL, 1, WRITE, CTRL, 2]))
-    assert agent.busy_seen == 2
+    io.get_uo.side_effect = ([BUSY] * 24 + [0] * 24 + [BUSY, BUSY, 0]
+                             + [0] * 23 + [BUSY, BUSY, 0])
+    agent.frames(bytes([WRITE, CTRL, 4, WRITE, CTRL, 1, WRITE, CTRL, 2]))
+    assert agent.busy_seen == agent.starts == 2
     agent.reset()
-    assert agent.busy_seen == 0
+    assert agent.busy_seen == agent.starts == 0
     io.get_uo.side_effect = None
     io.get_uo.return_value = BUSY
     with pytest.raises(RuntimeError, match="BUSY did not fall"):

@@ -81,13 +81,17 @@ class Agent:
     def __init__(self, io, busy_polls=2000):
         self.io = io
         self.busy_polls = busy_polls
-        self.busy_seen = 0
+        self._clear_counts()
         self.io.set_ui(CS_N)
+
+    def _clear_counts(self):
+        self.busy_seen = self.starts = self.frame_count = 0
+        self.busy_at_edge = 0
 
     def reset(self):
         self.io.set_ui(CS_N)
         self.io.reset()
-        self.busy_seen = 0
+        self._clear_counts()
 
     def frame(self, cmd, addr, data):
         """One 3-byte SPI frame. Returns the byte clocked out of MISO during the third byte.
@@ -100,19 +104,22 @@ class Agent:
                 m = MOSI if (byte >> k) & 1 else 0
                 io.set_ui(m)                       # data changes while SCK is low / данные меняются при низком SCK
                 io.set_ui(m | SCK)                 # rising edge: the chip samples MOSI / фронт: чип читает MOSI
-                rx = ((rx << 1) | (io.get_uo() & MISO)) & 0xFF
+                sample = io.get_uo()
+                rx = ((rx << 1) | (sample & MISO)) & 0xFF
                 io.set_ui(m)                       # falling edge: the chip shifts MISO / спад: чип сдвигает MISO
         io.set_ui(0)
         io.set_ui(CS_N)
+        self.busy_at_edge = sample & BUSY  # Reuse the MISO sample on rising edge 24.
         return rx
 
     def wait_idle(self):
         """Waits until BUSY is low. Returns False on timeout. / Ждёт спада BUSY. При превышении времени возвращает False."""
         for poll in range(self.busy_polls):
-            if not self.io.get_uo() & BUSY:
-                return True
-            if poll == 0:  # Count operations, not samples.
+            busy = self.io.get_uo() & BUSY
+            if poll == 0 and (self.busy_at_edge or busy):
                 self.busy_seen += 1
+            if not busy:
+                return True
         return False
 
     def frames(self, buf):
@@ -124,6 +131,9 @@ class Agent:
         for n in range(len(out)):
             cmd, addr, data = buf[3 * n], buf[3 * n + 1], buf[3 * n + 2]
             out[n] = self.frame(cmd, addr, data)
-            if cmd == 0x80 and addr == CTRL and data & 3 and not self.wait_idle():
-                raise RuntimeError("BUSY did not fall after frame %d" % n)
+            self.frame_count += 1
+            if cmd == 0x80 and addr == CTRL and data & 3:
+                self.starts += 1
+                if not self.wait_idle():
+                    raise RuntimeError("BUSY did not fall after frame %d" % (self.frame_count - 1))
         return bytes(out)

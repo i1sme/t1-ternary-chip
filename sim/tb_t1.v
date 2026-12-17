@@ -55,7 +55,8 @@ module tb_t1;
                 8'h00: begin cs_n = 0; #250 spi_byte(8'h80); spi_byte(addr); spi_byte(data); #250 cs_n = 1; #500; end
                 8'h01, 8'h06: begin
                     cs_n = 0; #250 spi_byte(8'h00); spi_byte(addr); spi_byte(8'h00); #250 cs_n = 1; #500;
-                    if ((op == 8'h06 ? rd & 8'h01 : rd) !== data) begin
+                    // During training ignore RESULT and ERR, check BUSY and fixed zeros.
+                    if ((op == 8'h06 ? rd & 8'hE3 : rd) !== data) begin
                         errors = errors + 1;
                         if (errors < 20) $display("ОШИБКА: операция %0d, адрес %02x: получено %02x, ожидалось %02x", n, addr, rd, data);
                     end

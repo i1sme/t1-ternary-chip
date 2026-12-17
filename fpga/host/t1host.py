@@ -20,6 +20,7 @@ in ../simtest. See ../README.md.
 Связь с платой на железе ещё не запускалась; логика поверх неё проверена на RTL в ../simtest.
 """
 import argparse
+from contextlib import suppress
 import os
 import random
 import sys
@@ -74,7 +75,7 @@ class ModelLink:
                 out.append(self.chip.read(addr))
         return checked_reply(out, len(frames), "ModelLink")
 
-    def busy_seen(self):
+    def busy_counts(self):
         return None  # No BUSY pin on the model.
 
     def close(self):
@@ -94,8 +95,8 @@ class AgentLink:
         reply = self.agent.frames(bytes(b for f in frames for b in f))
         return list(checked_reply(reply, len(frames), "AgentLink"))
 
-    def busy_seen(self):
-        return self.agent.busy_seen
+    def busy_counts(self):
+        return self.agent.busy_seen, self.agent.starts
 
     def close(self):
         pass
@@ -111,6 +112,7 @@ class MpLink:
         from mpremote.transport_serial import SerialTransport
         self.t = SerialTransport(port, baudrate=115200)
         self.init_stdout = ""
+        self.frame_count = 0
         entered = False
         try:
             self.t.enter_raw_repl(soft_reset=False)
@@ -119,14 +121,24 @@ class MpLink:
                 self._init_exec(f.read())
             self._init_exec("A = Agent(%s)" % io_expr)
         except BaseException:
-            if entered:
-                self.close()
-            else:
-                self.t.close()
+            # Preserve the initial failure even if the board stopped responding.
+            with suppress(Exception):
+                if entered:
+                    self.close()
+                else:
+                    self.t.close()
             raise
 
+    def _exec(self, code):
+        from mpremote.transport import TransportExecError
+        try:
+            return self.t.exec(code)
+        except TransportExecError as exc:
+            lines = str(exc).strip().splitlines()
+            raise LinkError(lines[-1] if lines else "Agent execution failed") from exc
+
     def _init_exec(self, code):
-        output = self.t.exec(code).decode("utf8", errors="replace")
+        output = self._exec(code).decode("utf8", errors="replace")
         self.init_stdout += output
         if output:
             print(output.rstrip())
@@ -135,23 +147,31 @@ class MpLink:
             raise LinkError("FPGA bitstream load failed: " + output.strip())
 
     def reset(self):
-        self.t.exec("A.reset()")
+        self._exec("A.reset()")
+        self.frame_count = 0
 
     def frames(self, frames):
         out = []
         for n in range(0, len(frames), self.CHUNK):
             chunk = frames[n:n + self.CHUNK]
             buf = bytes(b for f in chunk for b in f)
-            reply = self.t.exec("print(A.frames(%r).hex())" % buf)
+            reply = self._exec("print(A.frames(%r).hex())" % buf)
+            source = f"MpLink at frame {self.frame_count}"
             try:
                 data = bytes.fromhex(reply.decode().strip())
             except ValueError as exc:
-                raise LinkError(f"MpLink at frame {n}: invalid hex reply") from exc
-            out.extend(checked_reply(data, len(chunk), f"MpLink at frame {n}"))
+                raise LinkError(f"{source}: invalid hex reply") from exc
+            out.extend(checked_reply(data, len(chunk), source))
+            self.frame_count += len(chunk)
         return checked_reply(out, len(frames), "MpLink")
 
-    def busy_seen(self):
-        return int(self.t.exec("print(A.busy_seen)"))
+    def busy_counts(self):
+        reply = self._exec("print(A.busy_seen, A.starts)")
+        try:
+            seen, starts = map(int, reply.split())
+        except ValueError as exc:
+            raise LinkError("Invalid BUSY counts from agent") from exc
+        return seen, starts
 
     def close(self):
         try:
@@ -180,13 +200,15 @@ class T1Host:
         self.frames_sent = self.checked = 0
 
     def report_busy(self, log):
-        seen = self.link.busy_seen()
-        if seen is None:
+        counts = self.link.busy_counts()
+        if counts is None:
             log("BUSY: unavailable on model link")
             return
-        log("BUSY high after %d starts" % seen)
+        seen, starts = counts
+        log("BUSY high after %d of %d starts" % (seen, starts))
         if not seen:
-            log("WARNING: BUSY never observed high. Check wiring and sampling time.")
+            log("WARNING: BUSY never observed high. With slow bit-banging the operation may "
+                "finish before sampling. Retry at a lower chip clock, e.g. --clock 100000.")
 
     def write(self, addr, data):
         data &= 0xFF

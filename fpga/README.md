@@ -78,9 +78,11 @@ The host checks for one reply byte per frame, including each USB chunk. It print
 stops on a bitstream file access error and closes the port if initialisation fails. After project selection
 the agent restores `ASIC_RP_CONTROL` if needed. Both commands check the chip ID after reset.
 
-`BUSY high after N starts` counts starts for which the agent saw BUSY high since reset. A zero count
-gives a warning. Check the wiring and sampling time, as a slow poll can miss a short operation.
-If BUSY stays high for 2000 polls, the agent stops with a timeout.
+`BUSY high after N of M starts` reports how many of the M starts since reset showed BUSY high.
+The agent counts each start once if BUSY is high at the 24th rising SCK edge or at the first poll
+after the frame. Slow bit-banging can miss a short operation at both samples. If N is zero, retry
+at a lower chip clock with `--clock 100000 selftest` (100 kHz).
+If BUSY stays high for 2000 polls, the agent stops and reports the frame index (from zero since reset).
 
 ## Another board
 
@@ -100,7 +102,7 @@ Verified without hardware:
 - all 3 tests in `simtest` pass. The host and agent drive the RTL through a self-test (1108 values compared)
   and 12 training steps in each mode with full state checks. The tests also check the BUSY counts
   and detect a deliberately wrong model.
-- the dry run `--link model` and all 13 host tests (`python3 -m pytest -q host/test_t1host.py`), including
+- the dry run `--link model` and all 17 host tests (`python3 -m pytest -q host/test_t1host.py`), including
   simulated transport errors, GPIO mode changes, BUSY counts and timeouts.
 - the calls used by the host and agent were checked against the sources of `mpremote` 1.29.0 and SDK `ttboard` v3.1.3.
 

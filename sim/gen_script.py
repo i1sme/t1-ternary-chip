@@ -4,7 +4,7 @@ Every line of script.hex: operation, address, data.
   00 write   01 read and compare   02 wait for the operation to end   03 reset
   04 truncated SPI frame (no write must happen)
   05 write frame with 32 extra SCK cycles (the extra cycles must not cause a second write)
-  06 read STATUS and compare only BUSY
+  06 read STATUS during training, expect 0x01 under mask 0xE3 (BUSY and fixed zeros)
 
 Строит сценарий проверки чипа T1 и ожидаемые ответы по эталонной модели.
 
@@ -12,7 +12,7 @@ Every line of script.hex: operation, address, data.
   00 запись   01 чтение со сверкой   02 ждать конца операции   03 сброс
   04 оборванный кадр SPI (запись не должна произойти)
   05 кадр записи с 32 лишними тактами SCK (лишние такты не должны дать вторую запись)
-  06 чтение STATUS со сверкой только BUSY
+  06 чтение STATUS при обучении, ожидается 0x01 по маске 0xE3 (BUSY и постоянные нули)
 """
 import random, sys
 sys.path.insert(0, "../model")
@@ -42,7 +42,7 @@ def train_peek(mode_b, a):                            # training step and an imm
     d = (mode_b << 2) | 2
     chip.write(0x01, d); ops.append((WR, 0x01, d)); starts += 1
     if a == 0x02:
-        ops.append((RD_BUSY, a, 1))
+        ops.append((RD_BUSY, a, 0x01))
     else:
         exp = 0 if a >= 0x80 or 0x20 <= a <= 0x3F else chip.read(a)
         ops.append((RD, a, exp))
