@@ -13,7 +13,7 @@ timing analysis (OpenSTA).
 
 The run is local: Docker image `hpretl/iic-osic-tools` (LibreLane 3.1.0.dev8, PDK sky130A), settings from the
 Tiny Tapeout `ttsky` template (4x2 tile block, 682.64 by 225.76 um, routing up to met4). The 40% variant passed the GitHub build
-and Tiny Tapeout precheck on 15 Dec. Stage 9 still needs those checks on the commit to be submitted.
+and Tiny Tapeout precheck on 15 Dec, and again on 18 Dec for commit `24b8a6f` (see the section on that build).
 
 Run from the repository root. Choose a new build directory each time. The script stops if it already exists.
 
@@ -42,6 +42,29 @@ with minimum wire parasitics. Both extremes are in `results/timing_summary.rpt`.
 
 The result files are in `results/`: `floorplan.png` (cells coloured by function, drawn by `render_layout.py`), `layout.png` (all layers at once; a flat colour, because the top power straps cover the cells), `timing_summary.rpt`, `metrics.csv`, the DRC report.
 The GDS itself and the gate-level netlist are not stored in the repository (13 MB); `harden.sh` or the GitHub build regenerates them.
+
+## GitHub build of commit `24b8a6f` (18 Dec 2026)
+
+Tiny Tapeout workflow `gds` (ttsky27a, LibreLane 3.0.17), run 50230221984. The GDS build, the Tiny Tapeout precheck and the
+cocotb test on the gate-level netlist (5 of 5) passed. The numbers are from `runs/wokwi/final/metrics.json` and the
+post-route timing report in the `GDS_logs` artifact.
+
+| Check | Result |
+| --- | --- |
+| Routing | 0 violations, wire length 267 mm |
+| Layout rules (Magic DRC) | 0 errors |
+| Layout versus schematic (LVS) | match, 0 differences |
+| Antennas | 0 violations, 13 diodes |
+| Setup time, 32 ns target | met in all 9 corners, worst slack +15.3 ns (slow silicon, 100 C, 1.60 V, maximum wire parasitics) |
+| Hold time | met in all 9 corners, worst slack +0.098 ns (fast silicon, -40 C, 1.95 V, minimum wire parasitics) |
+| Signal edges | 475 pins above 0.75 ns in the worst corner, worst 1.28 ns, none above 1.5 ns; 0 in the nominal typical corner; no capacitance violations |
+| Cell area | 73 359 um2, 49% of the core area |
+| Flip-flops | 1147 |
+| Power estimate (`power__total`) | 3.03 mW |
+
+Input synchronisers (`rst_s`, `spi.sck_s`, `spi.cs_s`, `spi.mosi_s`): between the first and the second stage there are
+only hold buffers, no logic. The stages are 8 to 140 um apart. At 25 MHz the first stage has at least 23 ns to settle:
+the worst setup slack is +15.3 ns at the 32 ns target, and the real period is 8 ns longer.
 
 ## What had to change in the RTL
 
@@ -98,9 +121,9 @@ Timing is checked by the static analysis above.
 
 ## What remains open
 
-- Compare the local hold slack of +0.055 ns with `runs/wokwi/final/metrics.csv` in the GitHub
-  `GDS_logs` artifact for the commit to be submitted. Confirm that precheck passes on that commit.
-- 449 pins exceed the 0.75 ns soft target in the worst corner and 5 in the nominal typical corner.
+- Hold slack is small: +0.055 ns locally, +0.098 ns in the GitHub build of `24b8a6f`. If the RTL or the settings
+  change, check it again in the `GDS_logs` artifact of the commit to be submitted.
+- 449 pins exceed the 0.75 ns soft target in the worst corner and 5 in the nominal typical corner (GitHub build: 475 and 0).
 - There is no gate-level simulation with delays (SDF).
 - The local Tiny Tapeout template disables KLayout DRC.
 - The long random scenario (200 000 steps) was not run on gates, only on RTL.
@@ -189,5 +212,5 @@ The physical metrics are from local runs (LibreLane 3.1.0.dev8). The files in `r
 On GitHub the 40% variant passed the GDS build (no setup, hold or capacitance violations; a warning about edges
 above 0.75 ns in the slow corners only), the Tiny Tapeout precheck and the cocotb test on the gate-level netlist. The exact numbers of the
 GitHub build may differ from the local ones because of the different OpenROAD version; they are in the `GDS_logs` artifact of the `gds` run
-(`runs/wokwi/final/metrics.csv`). Hold slack became smaller locally (0.055 ns): check it there before submission.
+(`runs/wokwi/final/metrics.csv`). Hold slack became smaller locally (0.055 ns); in the GitHub build of `24b8a6f` it is +0.098 ns.
 The `viewer` job needs GitHub Pages enabled (Source: GitHub Actions).

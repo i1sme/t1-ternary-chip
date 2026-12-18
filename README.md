@@ -86,7 +86,7 @@ from a local run of the same configuration.
 | --- | --- |
 | Routing, Magic DRC, Netgen LVS, antenna | clean |
 | Setup timing, 32 ns target (25 MHz with 20% margin) | met in all 9 corners, worst slack +17.6 ns at slow silicon, 100 C, 1.60 V |
-| Hold timing | met in all 9 corners, worst local slack +0.055 ns |
+| Hold timing | met in all 9 corners, worst slack +0.055 ns locally, +0.098 ns in the GitHub build of `24b8a6f` |
 | Signal transition time | no pin slower than 1.5 ns in any corner (worst 1.36 ns); 449 pins remain above the 0.75 ns soft target in the slowest corner |
 | Cell area | 67 976 square micrometres, 46% of the core area |
 | Flip-flops | 1147 |
