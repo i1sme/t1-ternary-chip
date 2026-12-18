@@ -69,7 +69,7 @@ The bit-exact Python model (`model/t1_chip.py`) supplies the expected results fo
 | Model vs RTL simulation ([report](sim/COVERAGE.md)) | The main scenario passes in Icarus and Verilator on the current RTL. Its 210 653 script records include waits and resets as well as SPI transfers, with 1365 starts. Verilator also passes 200 000 chained random training steps and covers all RTL lines and branches in the main scenario. |
 | Formal proofs ([report](formal/README.md)) | SymbiYosys and Z3 prove 10 core properties (C1–C10) and 4 SPI properties (S1–S4) by induction. The core checks cover start, mode, duration and DONE, overflow, argmax and Y timing, ERR, bus access, weight and bias limits, bias update timing, LFSR advance and reset. SPI checks cover write timing, address, data and MISO. |
 | Mutation testing | Simulation catches 16/20. The other 4 are equivalent for the observations in the scenario. Formal checks give counterexamples from reset for 21/21 mutants, 5 directly and 16 by bounded model checking. |
-| Gate-level simulation | The earlier main scenario (210 476 records, 1364 starts) passed on the post-layout netlist with the SKY130 cell models. |
+| Gate-level simulation | The main scenario (210 653 records, 1365 starts) and the long random scenario (200 000 training steps) passed on the post-layout netlist of the GitHub build with the SKY130 cell models. |
 | FPGA host | 17 tests without a board cover transport and diagnostics. Another 3 cocotb tests run the host and agent against RTL. |
 | CI tests (`test/`) | cocotb tests drive the chip over SPI and compare with the model, on RTL and on the gate-level netlist built by the Tiny Tapeout flow. |
 

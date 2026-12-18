@@ -29,7 +29,7 @@ Run from the repository root. Choose a new build directory each time. The script
 | Antennas | 0 violations, 25 diodes reported by `antenna_diodes_count` |
 | Setup time, 32 ns target (25 MHz with 20% margin) | met in all 9 corners, worst slack +17.6 ns |
 | Hold time | met in all 9 corners, worst slack +0.055 ns |
-| Gate-level simulation | the earlier main scenario passed (see below) |
+| Gate-level simulation | main scenario and long random scenario passed on the netlist of the GitHub build of `5d07c6d` (see below) |
 | Cell area | 67 976 um2, 46% of the core area |
 | Signal edges | 449 pins above 0.75 ns in the worst corner, no capacitance violations |
 | Flip-flops | 1147 |
@@ -113,8 +113,18 @@ name is `gate_level_netlist.v`. Pass the actual name if it differs.
     # inside the iic-osic-tools image, in sim/ with tb_t1.v, script.hex, script_len.vh and tt_um_i1sme_t1.nl.v
     bash run_gl.sh tt_um_i1sme_t1.nl.v   # Verilator 5.054, about 8 minutes
 
-All checks passed on the earlier scenario (210 476 records, 1364 starts). The expanded scenario
-(210 653 records, 1365 starts) has been run on RTL only.
+For the long scenario run `python3 gen_long.py` and add `-DLONG` to the `verilator` command in `run_gl.sh`.
+
+The earlier scenario (210 476 records, 1364 starts) passed on the local netlist. On 18 Dec 2026 the netlist of the GitHub
+build of `5d07c6d` (`runs/wokwi/final/nl/tt_um_i1sme_t1.nl.v` in the `GDS_logs` artifact) was run with the cell models of
+the same PDK version as in that build (sky130 `8afc834`, fetched with `ciel` without Docker), Verilator 5.054:
+
+| Scenario | Result | Run time |
+| --- | --- | --- |
+| Main, `script.hex`: 210 653 records, 1365 starts | all checks passed | 3 min |
+| Long random, `long.hex` (`-DLONG`): 1 708 785 operations, 200 000 training steps | all checks passed | 27 min |
+
+As a control, the same build with a wrong expected chip ID in `script.hex` stops with an error and exit code 1.
 
 This is a check of the logic without delays: it shows that synthesis and routing did not change the behaviour.
 Timing is checked by the static analysis above.
@@ -126,7 +136,6 @@ Timing is checked by the static analysis above.
 - 449 pins exceed the 0.75 ns soft target in the worst corner and 5 in the nominal typical corner (GitHub build: 475 and 0).
 - There is no gate-level simulation with delays (SDF).
 - The local Tiny Tapeout template disables KLayout DRC.
-- The long random scenario (200 000 steps) was not run on gates, only on RTL.
 - Power is an OpenSTA estimate without recorded signal activity.
 
 ## Slow signal edges (earlier one-cycle runs)
